@@ -1,4 +1,3 @@
-# AT3
 
 **AT3** is the extension for audio files compressed with Sony's **ATRAC3Plus** technology, or **Adaptive Transform Acoustic Coding**.
 
