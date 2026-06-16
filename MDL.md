@@ -1,7 +1,5 @@
 # MDL
 
-> This article is unfinished. You can help the project by correcting and expanding it.
-
 **MDL** is an internal model format used by Rockstar Leeds games. Do not confuse it with other MDL files used by other video games. This format is used in **GTA Liberty City Stories**, **GTA Vice City Stories**, and **Manhunt 2**.
 
 The format is tightly bound to the game platform, such as PSP or PS2. In other words, unlike the DFF format used in previous GTA games before RenderWare was acquired by EA Games, MDL is not cross-platform.
@@ -681,39 +679,4 @@ Stories WRLD Tool
 GTA Stories Map Converter v1.0
 UMD Gen
 YAIE
-```
-
-Tutorials:
-
-```text
-VCS and LCS modding (PSP/PS2)
-Audio on PSP
-Audio on PS2
-PS2 version specification
-Configuring PCSX2
-```
-
-PC versions:
-
-```text
-Vice City Stories
-Liberty City Stories
-```
-
-Categories:
-
-```text
-Unfinished articles
-GTA VCS
-GTA LCS
-Console-version modding
-File formats
-```
-
-Original page note:
-
-```text
-Last modified: 18:42, October 26, 2016.
-The page had been accessed 31,837 times.
-Content was available under the Creative Commons Attribution Non-Commercial Share Alike license.
 ```
