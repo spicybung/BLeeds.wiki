@@ -1,4 +1,3 @@
-# MDL
 
 **MDL** is an internal model format used by Rockstar Leeds games. Do not confuse it with other MDL files used by other video games. This format is used in **GTA Liberty City Stories**, **GTA Vice City Stories**, and **Manhunt 2**.
 
