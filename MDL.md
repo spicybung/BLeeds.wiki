@@ -1,5 +1,5 @@
 
-**MDL** is an internal model format used by Rockstar Games Leeds based loosely on the Quake/Valve model format of the same name; do not confuse it with MDL files used by other video games. This format is used in **GTA Liberty City Stories**, **GTA Vice City Stories**, and **Manhunt 2**.
+**MDL** is an internal model format used by Rockstar Games Leeds based loosely on the Quake/Valve model format of the same name; do not confuse it with MDL files used by other video games. This format is used in **GTA Liberty City Stories**, **GTA Vice City Stories**, **Chinatown Wars**, as well as **Manhunt 2**.
 
 The format is tightly bound to the game platform, such as PSP or PS2. In other words, unlike the DFF format used in previous GTA games before RenderWare was acquired by EA Games, MDL is not cross-platform.
 
