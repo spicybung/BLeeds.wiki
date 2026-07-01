@@ -1,669 +1,1086 @@
+# MDL
 
-**MDL** is an internal model format used by Rockstar Games Leeds based loosely on the Quake/Valve model format of the same name; do not confuse it with MDL files used by other video games. This format is used in **GTA Liberty City Stories**, **GTA Vice City Stories**, **Chinatown Wars**, as well as **Manhunt 2**.
+**MDL** is Rockstar Leeds’ internal model format for the GTA Stories engine family. It is used by **Grand Theft Auto: Liberty City Stories**, **Grand Theft Auto: Vice City Stories**, **Grand Theft Auto: Chinatown Wars**, and **Manhunt 2**. The name overlaps with several unrelated “MDL” formats used by other games, so this page only describes the Leeds-engine format.
 
-The format is tightly bound to the game platform, such as PSP or PS2. In other words, unlike the DFF format used in previous GTA games before RenderWare was acquired by EA Games, MDL is not cross-platform.
+MDL is not a portable replacement for RenderWare DFF. It is a platform-bound runtime format. The PSP, PS2, PC, and Wii variants are related, but their geometry storage, vertex packing, material rows, and sometimes frame/bone metadata differ.
+
+---
 
 ## Contents
 
-1. [General information](#general-information)
-2. [Structure](#structure)
-   1. [MDL dump-container header](#mdl-dump-container-header)
-   2. [MDL header](#mdl-header)
-   3. [Clump:Struct](#clumpstruct)
-      1. [Clump:FrameList:Struct](#clumpframeliststruct)
-   4. [Clump:TextureList:Struct](#clumptextureliststruct)
-   5. [Clump:GeometryHeader:Struct](#clumpgeometryheaderstruct)
-   6. [Atomic](#atomic)
-   7. [Material list](#material-list)
-      1. [MDL version](#mdl-version)
-      2. [WRLD version](#wrld-version)
-      3. [DTZ version](#dtz-version)
-3. [Geometry list](#geometry-list)
-   1. [PS2 version](#ps2-version)
-   2. [PSP version](#psp-version)
-4. [Manhunt 2 MDL version](#manhunt-2-mdl-version)
-   1. [File structure](#file-structure)
-   2. [PC version geometry](#pc-version-geometry)
+1. [Overview](#overview)
+2. [Known model classes](#known-model-classes)
+3. [Container header](#container-header)
+4. [Top-level MDL header](#top-level-mdl-header)
+5. [Clump](#clump)
+6. [Frame list and hierarchy](#frame-list-and-hierarchy)
+7. [Texture list](#texture-list)
+8. [Geometry header](#geometry-header)
+9. [Atomic](#atomic)
+10. [Materials](#materials)
+11. [PS2 geometry streams](#ps2-geometry-streams)
+12. [WRLD/LVZ geometry](#wrldlvz-geometry)
+13. [Skinning and animation notes](#skinning-and-animation-notes)
+14. [Vehicle notes](#vehicle-notes)
+15. [Manhunt 2 MDL](#manhunt-2-mdl)
+16. [Open questions](#open-questions)
+17. [Related formats and tools](#related-formats-and-tools)
 
-## General information
+---
 
-The PSP version of MDL was researched by J-Fox, who also wrote a program that reads the structure of MDL files and renders geometry, UV coordinates, and textures from `*.chk` files. Like many other tools for GTA: LCS and GTA: VCS, J-Fox did not publicly release this program.
+## Overview
 
-The PS2 version of MDL was researched by AK-73, also known as Alex. He wrote a unique 3D Studio Max script for importing any `*.mdl` file from the PS2 version. For more information about the script, see the article about the MDL importer.
+An MDL file is normally made from:
 
-## Structure
+- a small dump-container header;
+- a top-level model header;
+- one or more Clumps;
+- a frame hierarchy;
+- one or more Atomics;
+- one or more geometry sections;
+- material rows;
+- texture references;
+- platform-specific vertex/strip data;
+- optional collision or bone/skin data depending on the model type.
 
-All `*.mdl` files have a global header and an Atomic header. The remaining sections of an `*.mdl` file are strictly platform-specific: PSP or PS2.
+The format is pointer-heavy. Many fields are stored as local offsets or local pointers in the file. At load time the game relocates them using the pointer reallocation table in the container header.
 
-### MDL dump-container header
+A practical importer should not treat MDL like DFF with different section IDs. MDL borrows some RenderWare-like ideas, such as Clumps, Frames, Atomics, Materials, tri-strips, and skinned geometry, but the layout is Leeds-specific.
 
-```text
-0x00  4b: signature "ldm"
-0x04  4b: 0
-0x08  4b: size of the MDL dump-container
-0x0C  4b: size of the data inside the MDL container
-0x10  4b: pointer to the Pointer Reallocation table
-          This table contains pointers to all pointers in the file, so they can be converted
-          from local pointers to global pointers in memory.
-0x14  4b: number of pointers in the Pointer Reallocation table
-0x18  4b: pointer to the Methods table
-          The Methods table is divided into two sections.
-0x1C  2b: number of pointers in the first section of the Methods table
-          Virtual methods. Used only in DTZ.
-0x1E  2b: number of pointers in the second section of the Methods table
-          Rendering methods. Present in MDL and DTZ. Points to a special field in Atomic.
-```
-
-### MDL header
-
-The MDL header is not unique. It is a prebuilt header whose data, after the game loads the MDL and converts every pointer in the file to an absolute value, is transferred into the corresponding fields of the binary IDE inside the DTZ.
-
-#### Header of an MDL containing simple objects
+The most important first step is detecting the model class:
 
 ```text
-0x0  Xb: array of pointers to model Atomics.
-         The number of pointers, meaning the number of separate models, is defined in the model IDE.
+simple object
+vehicle
+ped
+cutscene ped
+cutscene object
+embedded WRLD/LVZ model
+Manhunt 2 model
 ```
 
-#### Header of an MDL containing a vehicle model
+A wrong class guess can make a valid file look corrupt. Ped models, cutscene models, and vehicles can all contain Clumps and Atomics, but their top-level headers and frame metadata are different.
 
-The only difference between the LCS and VCS headers is the larger array of pointers to primary-color materials.
+---
 
-##### Liberty City Stories version
+## Known model classes
+
+### Simple object MDL
+
+Simple object MDLs usually contain an array of pointers to Atomics. The number of Atomics is usually known from the IDE entry rather than being fully self-describing in the MDL header.
+
+Typical use:
 
 ```text
-0x0   4b: pointer to Clump
-0x4   4b: number of extras
-0x8   4b: pointer to an array of pointers to extra model Atomics
-0xC   100b: 25 pointers to materials recolored by the primary color
-0x70  100b: 25 pointers to materials recolored by the secondary color
+map objects
+props
+static world models
+some non-skinned extras
 ```
 
-##### Vice City Stories version
+Simple objects normally do not use bone IDs. Frame bone fields are usually `-1` or unused, depending on platform/version.
+
+### Vehicle MDL
+
+Vehicle MDLs contain a Clump, optional extras, and material-pointer arrays used for primary and secondary car-colour remapping.
+
+Vehicle extras are important: they are loaded separately and do not behave like normal Atomics attached to the main Clump. A reader should not assume every visible part is present in the Clump-Atomic cycle.
+
+Typical use:
 
 ```text
-0x0   4b: pointer to Clump
-0x4   4b: number of extras
-0x8   4b: pointer to an array of pointers to extra model Atomics
-0xC   120b: 30 pointers to materials recolored by the primary color
-0x84  100b: 25 pointers to materials recolored by the secondary color
+cars
+bikes
+boats
+vehicle extras
+breakable or detachable vehicle parts
 ```
 
-#### Header of an MDL containing a ped model
+### Ped MDL
+
+Ped MDLs contain collision and a Clump pointer at the top level.
+
+Typical top-level structure:
 
 ```text
-0x0  4b: pointer to collision data. Usually embedded in the MDL.
-0x4  4b: pointer to Clump
+0x00  4 bytes  pointer to collision data, usually embedded
+0x04  4 bytes  pointer to Clump
 ```
 
-#### Header of an MDL containing cutscene peds or objects
+Ped models are skinned. Their geometry can include skinning blocks, inverse bone matrices, bone parameters, and frame bone IDs.
+
+### Cutscene ped / cutscene object MDL
+
+Cutscene peds and some cutscene objects use a different header style. The old wiki description lists this as a 16-byte Clump-like top-level structure.
+
+Cutscene models should be treated carefully because they can share some ped-like skinning behaviour without matching the normal ped header exactly.
+
+### WRLD/LVZ embedded model
+
+MDL-like geometry can be embedded in WRLD/LVZ/DTZ containers. The material rows and geometry packing can differ from standalone MDL even when the renderer concepts are similar.
+
+For importer purposes:
 
 ```text
-0x0  16b: Clump
+standalone MDL geometry != WRLD/LVZ geometry
 ```
 
-### Clump:Struct
+The UV divisor, material row layout, and vertex row layout can differ.
 
-Contains a sub-section called the **Clump-Atomic cycle**, used to cycle through all Atomics belonging to this Clump. It is also used to bind an Atomic to a Clump. An equivalent sub-section is present in Atomic.
+### Manhunt 2 MDL
 
-It is important to note that vehicle extras are loaded separately and do not belong to the model Clump. They do not participate in the Clump-Atomic cycle.
+Manhunt 2 uses a related Leeds-engine model format. On PS2 and PSP, files may use the `.DFF` extension even though they are not normal GTA III/VC/SA RenderWare DFF files.
+
+---
+
+## Container header
+
+The dump-container header begins the file.
 
 ```text
-0x0  4b: section ID
-0x4  4b: jump to the main frame, or Root Frame
-
-Clump-Atomic cycle sub-section:
-0x8  4b: pointer to the Clump-Atomic cycle sub-section of the first Atomic.
-          If there are no Atomics, this points to itself.
-0xC  4b: pointer to the Clump-Atomic cycle sub-section of the last Atomic.
-          If there are no Atomics, this points to itself.
+0x00  4 bytes  signature, usually "ldm"
+0x04  4 bytes  zero
+0x08  4 bytes  size of the MDL dump-container
+0x0C  4 bytes  size of the data inside the MDL container
+0x10  4 bytes  pointer to the pointer reallocation table
+0x14  4 bytes  number of pointers in the pointer reallocation table
+0x18  4 bytes  pointer to the methods table
+0x1C  2 bytes  number of pointers in methods-table section 1
+0x1E  2 bytes  number of pointers in methods-table section 2
 ```
 
-### Clump:FrameList:Struct
+The pointer reallocation table contains the locations of pointer fields. The loader uses this table to convert file-local pointers into absolute runtime pointers.
 
-Contains a sub-section called the **Frame-Atomic cycle**, used to cycle through Atomics belonging to this Frame. It is also used to bind an Atomic, and therefore geometry, to a Frame. An equivalent sub-section is present in Atomic.
-
-#### Liberty City Stories PS2 version
+The methods table has two known sections:
 
 ```text
-0x0  4b: section type
-0x4  4b: offset to the parent frame, or Parent Frame
-
-Frame-Atomic cycle sub-section:
-0x8  4b: pointer to the Frame-Atomic cycle sub-section of the first Atomic.
-          If no Atomics are attached, this points to itself.
-0xC  4b: pointer to the Frame-Atomic cycle sub-section of the last Atomic.
-          If no Atomics are attached, this points to itself.
-
-0x10  64b: matrix4x4: transformation matrix for the Frame and the geometry attached to it,
-           relative to the parent Frame.
-           To calculate the global transform of the Frame, multiply this matrix by the
-           parent Frame matrix.
-0x50  64b: matrix4x4: global transformation matrix for the Frame or the geometry attached to it.
-           In LCS, skinned models usually have an identity matrix here.
-0x90  4b: pointer to the lower-level frame, or Child Frame
-0x94  4b: pointer to the frame at the same hierarchy level, or Sibling Frame
-0x98  4b: pointer to the main frame, or Root Frame
-0x9C  4b: bone ID.
-          Used only for ped models and cutscene objects. In all other cases, this is -1.
-0xA0  4b: pointer to bone parameters.
-          Used only for ped models and cutscene objects.
-0xA4  4b: pointer to the frame name
-0xA8  4b: model information-node ID.
-          Used only in vehicle models.
+section 1  virtual methods, mainly used by DTZ
+section 2  rendering methods, present in MDL and DTZ
 ```
 
-#### Liberty City Stories PSP, Vice City Stories PSP, and Vice City Stories PS2 versions
+The rendering-method entries point toward Atomic-related renderer fields. These method IDs are one reason Atomics should be parsed before making assumptions about how a geometry section should be drawn.
+
+---
+
+## Top-level MDL header
+
+The top-level MDL header depends on the model class.
+
+### Simple object header
 
 ```text
-0x0  4b: section type
-0x4  4b: offset to the parent frame, or Parent Frame
-
-Frame-Atomic cycle sub-section:
-0x8  4b: pointer to the Frame-Atomic cycle sub-section of the first Atomic.
-          If no Atomics are attached, this points to itself.
-0xC  4b: pointer to the Frame-Atomic cycle sub-section of the last Atomic.
-          If no Atomics are attached, this points to itself.
-
-0x10  64b: matrix4x4: transformation matrix for the Frame and the geometry attached to it,
-           relative to the parent Frame.
-           To calculate the global transform of the Frame, multiply this matrix by the
-           parent Frame matrix.
-0x50  64b: matrix4x4: global transformation matrix for the Frame or the geometry attached to it.
-           In LCS, skinned models usually have an identity matrix here.
-0x90  4b: pointer to the lower-level frame, or Child Frame
-0x94  4b: pointer to the frame at the same hierarchy level, or Sibling Frame
-0x98  4b: pointer to the main frame, or Root Frame
-0x9C  4b: alignment
-0xA0  4b: bone ID.
-          Used only for LCS ped models and cutscene objects. In all other cases, this is -1.
-          In VCS, this field is unused and equals 0.
-0xA4  4b: pointer to bone parameters.
-          Used only for ped models and cutscene objects.
-0xA8  4b: pointer to the frame name
-0xAC  4b: model information-node ID.
-          Used only in vehicle models.
+0x00  X bytes  array of pointers to model Atomics
 ```
 
-#### Vehicle information-node IDs in Liberty City Stories
+The number of entries is normally defined by the model IDE data.
+
+### Vehicle header, LCS
 
 ```text
-0  - simple frame
-1  - wheel_rf_dummy
-2  - wheel_rm_dummy
-3  - wheel_rb_dummy
-4  - wheel_lf_dummy
-5  - wheel_lm_dummy
-6  - wheel_lb_dummy
-7  - bump_front_dummy
-8  - bump_rear_dummy
-9  - wing_rf_dummy
-10 - wing_rr_dummy
-11 - door_rf_dummy
-12 - door_rr_dummy
-13 - wing_lf_dummy
-14 - wing_lr_dummy
-15 - door_lf_dummy
-16 - door_lr_dummy
-17 - bonnet_dummy
-18 - boot_dummy
-19 - windscreen_dummy
+0x00  4 bytes   pointer to Clump
+0x04  4 bytes   number of extras
+0x08  4 bytes   pointer to an array of pointers to extra model Atomics
+0x0C  100 bytes 25 pointers to materials recolored by primary colour
+0x70  100 bytes 25 pointers to materials recolored by secondary colour
 ```
 
-#### Vehicle information-node IDs in Vice City Stories
+### Vehicle header, VCS
 
 ```text
-0  - simple frame
-1  - unknown
-2  - wheel_rf_dummy
-3  - wheel_rm_dummy
-4  - wheel_rb_dummy
-5  - wheel_lf_dummy
-6  - wheel_lm_dummy
-7  - wheel_lb_dummy
-8  - door_rf_dummy
-9  - door_rr_dummy
-10 - door_lf_dummy
-11 - door_lr_dummy
-12 - bump_front_dummy
-13 - bump_rear_dummy
-14 - wing_rf_dummy
-15 - wing_lf_dummy
-16 - wing_rr_dummy
-17 - wing_lr_dummy
-18 - bonnet_dummy
-19 - boot_dummy
-20 - windscreen_dummy
+0x00  4 bytes   pointer to Clump
+0x04  4 bytes   number of extras
+0x08  4 bytes   pointer to an array of pointers to extra model Atomics
+0x0C  120 bytes 30 pointers to materials recolored by primary colour
+0x84  100 bytes 25 pointers to materials recolored by secondary colour
 ```
 
-### Clump:TextureList:Struct
+### Ped header
 
 ```text
-4b: section type
-4b: 0
-4b: 1
-4b: pointer to Clump:TextureList:String
-4b: number of textures
-4b: number of textures, repeated
-4b: pointer to the inverse bone-matrix table
-4b: alignment, AAAAAAAA
+0x00  4 bytes  pointer to collision data, usually embedded
+0x04  4 bytes  pointer to Clump
 ```
 
-### Clump:GeometryHeader:Struct
+### Cutscene ped / object header
 
 ```text
-4b float: X coordinate of the model bounding sphere
-4b float: Y coordinate of the model bounding sphere
-4b float: Z coordinate of the model bounding sphere
-4b float: radius of the model bounding sphere
-4b: model size + material count.
-    The first 12 bits are the material count, and the remaining 20 bits are the size.
-4b: flag used by the game engine to determine which additional vertex-parameter sections
-    are present in the model, such as normals, prelight, skinning, and UV mapping.
-2b: total vertex count in the model
-2b: offset to the first tri-strip
-12b: 6x2b bounding box:
-     MinX, MinY, MinZ, MaxX, MaxY, MaxZ as signed shorts.
-     These are decoded the same way as vertex coordinates, using ScaleFactor and TranslateFactor.
-4b float: X coordinate multiplier, ScaleFactorX
-4b float: Y coordinate multiplier, ScaleFactorY
-4b float: Z coordinate multiplier, ScaleFactorZ
-4b float: X coordinate offset, TranslateFactorX
-4b float: Y coordinate offset, TranslateFactorY
-4b float: Z coordinate offset, TranslateFactorZ
+0x00  16 bytes  Clump-like top-level data
 ```
 
-### Atomic
+The exact meaning of each field should be verified per game and platform.
+
+---
+
+## Clump
+
+A Clump owns a frame hierarchy and participates in the Atomic list.
 
 ```text
-0x0  4b: section type
-0x4  4b: pointer to the parent Frame
+0x00  4 bytes  section ID
+0x04  4 bytes  pointer/jump to the main frame, also called Root Frame
 
-Frame-Atomic cycle sub-section:
-0x8  4b: pointer to the Frame-Atomic cycle sub-section of the next Atomic.
-          If this is the last Atomic, it points to the Frame-Atomic cycle of the Frame.
-0xC  4b: pointer to the Frame-Atomic cycle sub-section of the previous Atomic.
-          If this is the first Atomic, it points to the Frame-Atomic cycle of the Frame.
-
-0x10  4b: may contain any value
-0x14  4b: offset to geometry
-0x18  4b: offset to Clump
-
-Clump-Atomic cycle sub-section:
-0x1C  4b: pointer to the Clump-Atomic cycle sub-section of the next Atomic.
-           If this is the last Atomic, it points to the Clump-Atomic cycle of the Clump.
-           If it is not attached to a Clump, this is 0.
-0x20  4b: pointer to the Clump-Atomic cycle sub-section of the previous Atomic.
-           If this is the first Atomic, it points to the Clump-Atomic cycle of the Clump.
-           If it is not attached to a Clump, this is 0.
-
-0x24  4b: rendering method ID
-0x28  2b: IDE ID, set by the engine. Usually -1 in the file.
-0x2A  2b: parameters for breakable or detachable vehicle parts
-0x2C  4b: pointer to bone parameters.
-           Used only for ped models and cutscene objects.
-0x30  4b: may contain any value
+Clump-Atomic cycle:
+0x08  4 bytes  pointer to first Atomic's Clump-cycle node
+0x0C  4 bytes  pointer to last Atomic's Clump-cycle node
 ```
 
-## Material list
+If the Clump has no Atomics, the first and last cycle pointers point back to the Clump-cycle node itself.
 
-### MDL version
+The Clump-Atomic cycle is not the same as the Frame-Atomic cycle. Both must be respected:
 
 ```text
-12b: point3 X Y Z, unused
-4b: U multiplier
-4b: V multiplier
-4b: material color, unused
-4b: jump to the beginning of the tri-strips, relative to the geometry section
-2b: number of tri-strips in the material
-2b: texture number from TextureList
+Clump-Atomic cycle  all Atomics belonging to the Clump
+Frame-Atomic cycle  Atomics attached to a particular Frame
 ```
 
-### WRLD version
+Vehicle extras are a special case. They are loaded separately and do not necessarily participate in the main model Clump cycle.
 
-This exists only in `*.wrld` files. Compared to the `*.mdl` version, it is compressed for faster reading and to save console memory. Instead of texture names, it contains texture IDs, or hashes.
+---
 
-#### PS2 WRLD version header
+## Frame list and hierarchy
+
+Frames form the transform hierarchy. Atomics attach geometry to Frames.
+
+There are two known GTA Stories frame layouts. LCS PS2 has one layout; LCS PSP, VCS PSP, and VCS PS2 use the other known layout.
+
+### LCS PS2 Frame layout
 
 ```text
-[2b int] number of materials
-[2b int] size of the material section
+0x00  4 bytes   section type
+0x04  4 bytes   offset/pointer to parent Frame
+
+Frame-Atomic cycle:
+0x08  4 bytes   pointer to first Atomic's Frame-cycle node
+0x0C  4 bytes   pointer to last Atomic's Frame-cycle node
+
+0x10  64 bytes  local transform matrix, relative to parent Frame
+0x50  64 bytes  global/display transform matrix
+0x90  4 bytes   pointer to child Frame
+0x94  4 bytes   pointer to sibling Frame
+0x98  4 bytes   pointer to root Frame
+0x9C  4 bytes   bone ID
+0xA0  4 bytes   pointer to bone parameters
+0xA4  4 bytes   pointer to frame name
+0xA8  4 bytes   model information-node ID, mainly vehicles
 ```
 
-#### PSP WRLD version header
+### LCS PSP, VCS PSP, and VCS PS2 Frame layout
 
 ```text
-[4b int] number of materials
-[4b float] unknown. Usually 0 for LODs.
+0x00  4 bytes   section type
+0x04  4 bytes   offset/pointer to parent Frame
+
+Frame-Atomic cycle:
+0x08  4 bytes   pointer to first Atomic's Frame-cycle node
+0x0C  4 bytes   pointer to last Atomic's Frame-cycle node
+
+0x10  64 bytes  local transform matrix, relative to parent Frame
+0x50  64 bytes  global/display transform matrix
+0x90  4 bytes   pointer to child Frame
+0x94  4 bytes   pointer to sibling Frame
+0x98  4 bytes   pointer to root Frame
+0x9C  4 bytes   alignment / unused
+0xA0  4 bytes   bone ID in LCS ped/cutscene models; unused or zero in VCS
+0xA4  4 bytes   pointer to bone parameters
+0xA8  4 bytes   pointer to frame name
+0xAC  4 bytes   model information-node ID, mainly vehicles
 ```
 
-#### LCS PS2 geometry-list row length: 22 bytes
+### Matrix notes
+
+Each Frame contains two 4x4 matrices:
 
 ```text
-[2b int]        texture ID
-[2b int]        tri-strip size.
-                Requires a logical AND with 0x7FFF, because the first bit is a backface-culling flag.
-[2b half float] U multiplier
-[2b half float] V multiplier
-[2b]            unknown, possibly flags
-[12b 6x signed int] bounding box
+local matrix   transform relative to parent Frame
+global matrix  display/global transform for the Frame or attached geometry
 ```
 
-#### VCS PS2 geometry-list row length: 24 bytes
+For static objects and vehicles, both matrices can be meaningful.
+
+For LCS skinned peds, the second matrix is often identity or otherwise not useful as a simple bind-pose world matrix. A correct ped importer should not blindly use this matrix as the final bone transform.
+
+The practical rule is:
 
 ```text
-[4b int]        tri-strip size.
-                Must be divided by 2 as integer division.
-                If the division leaves a remainder of 1, backface culling is enabled for the current tri-strip.
-[2b int]        texture ID
-[2b half float] U multiplier
-[2b half float] V multiplier
-[2b]            unknown, possibly flags
-[12b 6x signed int] bounding box
+object/vehicle import:
+    local/global frame matrices are usually enough for placement
+
+ped/cutscene import:
+    derive the displayed skeleton from the hierarchy and skin data;
+    do not assume the second matrix alone is the bind pose
 ```
 
-#### LCS PSP geometry-list row length: 10 bytes or 24 bytes
+This distinction is one of the reasons some early importers showed ped meshes detached from armatures, spider-long limbs, wrong leg attachment, or pieces moving in a different space than the bones.
 
-The row can have two possible lengths: 10 bytes or 24 bytes. This is determined using the float in the header. If the float is not 0, the row length is 24 bytes. If the float is 0, the row length is 10 bytes.
+---
+
+## Texture list
+
+Known layout:
 
 ```text
-[2b int]        texture ID
-[2b int]        vertex count in the tri-strip.
-                Requires a logical AND with 0x7FFF, because the first bit is a backface-culling flag.
-[2b half float] U multiplier
-[2b half float] V multiplier
-[2b]            unknown, possibly flags
-[2b]            unknown, possibly flags. This section may be absent.
-[12b 6x signed int] bounding box. This section may be absent.
+0x00  4 bytes  section type
+0x04  4 bytes  zero
+0x08  4 bytes  one
+0x0C  4 bytes  pointer to Clump:TextureList:String
+0x10  4 bytes  number of textures
+0x14  4 bytes  number of textures, repeated
+0x18  4 bytes  pointer to inverse bone-matrix table
+0x1C  4 bytes  alignment, often AAAAAAAA
 ```
 
-#### VCS PSP geometry-list row length: 24 bytes
+The inverse bone-matrix table is important for skinned ped/cutscene models. Static models may not need it.
+
+Texture indices in standalone MDL material rows usually refer into this texture list. WRLD/LVZ material rows can instead store texture IDs or hashes.
+
+---
+
+## Geometry header
+
+Known layout:
 
 ```text
-[2b int]        texture ID
-[2b int]        vertex count in the tri-strip.
-                Requires a logical AND with 0x7FFF, because the first bit is a backface-culling flag.
-[2b half float] U multiplier
-[2b half float] V multiplier
-[2b]            unknown, possibly flags
-[2b]            unknown, possibly flags
-[12b 6x signed int] bounding box
+0x00  4 bytes float  bounding sphere X
+0x04  4 bytes float  bounding sphere Y
+0x08  4 bytes float  bounding sphere Z
+0x0C  4 bytes float  bounding sphere radius
+
+0x10  4 bytes        packed model size + material count
+                    lower 12 bits: material count
+                    upper 20 bits: model size
+
+0x14  4 bytes        vertex-parameter flags
+
+0x18  2 bytes        total vertex count
+0x1A  2 bytes        offset to first tri-strip
+
+0x1C  12 bytes       bounding box as 6 signed shorts:
+                    MinX, MinY, MinZ, MaxX, MaxY, MaxZ
+
+0x28  4 bytes float  ScaleFactorX
+0x2C  4 bytes float  ScaleFactorY
+0x30  4 bytes float  ScaleFactorZ
+0x34  4 bytes float  TranslateFactorX
+0x38  4 bytes float  TranslateFactorY
+0x3C  4 bytes float  TranslateFactorZ
 ```
 
-The bounding-box coordinates are decoded the same way as tri-strip coordinates: divide each integer by 32768, then multiply by the model scaling value.
-
-The U and V multipliers are half-precision floating-point values.
-
-### DTZ version
-
-These are MDL files embedded inside a DTZ file. The format does not differ in any way, so the MDL importer can read a DTZ as an MDL and import models from it.
-
-## Geometry list
-
-Tri-strips are a series of connected triangles and vertices. They are used in games from this series specifically for fast rendering.
-
-### PS2 version
-
-All model geometry is divided into tri-strips. Tri-strip support is also present in GTA: SA DFF files.
-
-Reading the first tri-strip in an MDL begins immediately after the material list. The beginning of a tri-strip is marked by the flag `6C018000`. After the flag, the vertex count of the tri-strip is repeated twice. Then comes the technical sector `40404020`, which is needed by the engine. It is not important for importing the model.
-
-After that come the actual blocks containing model elements.
-
-#### Block 79: Geometry
-
-Contains all vertex coordinates in the tri-strip. One coordinate is encoded as a signed short, 2 bytes, and is calculated like this:
-
-```maxscript
-CoordX = (CoordX as Float) / 32768 * ScaleFactorX + TranslateFactorX
-```
-
-Y and Z are calculated the same way.
-
-The block size is:
+The packed size/material field is commonly decoded as:
 
 ```text
-block header, 4 bytes + XYZ, 6 bytes * vertex count in the tri-strip
+material_count = value & 0xFFF
+model_size     = value >> 12
 ```
 
-The geometry block ends with the technical block `50505020`, which is needed by the engine. It is not important for importing the model.
-
-#### Block 76: UV
-
-Contains all UV-mapping coordinates in the tri-strip. One coordinate is encoded as an unsigned byte, 1 byte. It is calculated by dividing by 255 for models from WRLD/LVZ, or by dividing by 128 for MDL.
-
-The block size is:
+Coordinate decoding uses the scale and translation factors:
 
 ```text
-block header, 4 bytes + UV, 2 bytes * vertex count in the tri-strip
+decoded_x = signed_short_x / 32768.0 * ScaleFactorX + TranslateFactorX
+decoded_y = signed_short_y / 32768.0 * ScaleFactorY + TranslateFactorY
+decoded_z = signed_short_z / 32768.0 * ScaleFactorZ + TranslateFactorZ
 ```
 
-#### Block 6F: Stories prelight
+The bounding box uses the same coordinate decoding rules as geometry vertices.
 
-Contains RGBA vertex prelight data. It is used only in GTA LCS and GTA VCS. It is stored in 16-bit RGBA 5551 format.
-
-The block size is:
+The vertex-parameter flags determine which vertex blocks are present. Known payload types include:
 
 ```text
-block header, 4 bytes + RGBA, 2 bytes * vertex count in the tri-strip
+positions
+UVs
+prelight / vertex colour
+normals
+skinning
 ```
 
-#### Block 6E: Manhunt 2 prelight
+---
 
-Contains RGBA vertex prelight data. It is used only in Manhunt 2. Each color channel is encoded as one byte. It must be read as BGRA.
+## Atomic
 
-The block size is:
+Atomics bind geometry to Frames and Clumps.
 
 ```text
-block header, 4 bytes + RGBA, 4 bytes * vertex count in the tri-strip
+0x00  4 bytes  section type
+0x04  4 bytes  pointer to parent Frame
+
+Frame-Atomic cycle:
+0x08  4 bytes  pointer to next Atomic's Frame-cycle node
+0x0C  4 bytes  pointer to previous Atomic's Frame-cycle node
+
+0x10  4 bytes  unknown / may contain any value
+0x14  4 bytes  offset/pointer to geometry
+0x18  4 bytes  offset/pointer to Clump
+
+Clump-Atomic cycle:
+0x1C  4 bytes  pointer to next Atomic's Clump-cycle node
+0x20  4 bytes  pointer to previous Atomic's Clump-cycle node
+
+0x24  4 bytes  rendering method ID
+0x28  2 bytes  IDE ID, usually -1 in file and set by the engine
+0x2A  2 bytes  breakable/detachable vehicle-part parameters
+0x2C  4 bytes  pointer to bone parameters, used by peds/cutscene objects
+0x30  4 bytes  unknown / may contain any value
 ```
 
-#### Block 6A: Normals
-
-Contains all normal-vector coordinates in the tri-strip. One coordinate is encoded as a signed byte, 1 byte, and is calculated by dividing by 127.
-
-The block size is:
+For Frame-Atomic cycle fields:
 
 ```text
-block header, 4 bytes + XYZ, 3 bytes * vertex count in the tri-strip
+if last Atomic attached to a Frame:
+    next points back to the Frame's Frame-cycle node
+
+if first Atomic attached to a Frame:
+    previous points back to the Frame's Frame-cycle node
 ```
 
-#### Block 6C: Skinning
-
-Contains the vertex-weight table used for animation. Each influence consists of a bone ID and a weight:
+For Clump-Atomic cycle fields:
 
 ```text
-bone ID: 1 byte, divide by 4 using integer division
-weight: 3 bytes
+if last Atomic in the Clump:
+    next points back to the Clump's Clump-cycle node
+
+if first Atomic in the Clump:
+    previous points back to the Clump's Clump-cycle node
+
+if not attached to a Clump:
+    fields may be zero
 ```
 
-Each vertex contains 4 bone IDs. In other words, each vertex is controlled by 4 bones during animation.
+---
 
-The block size is:
+## Materials
+
+### Standalone MDL material row
+
+Known row:
 
 ```text
-block header, 4 bytes + ((id_weight, 4 bytes * 4) * vertex count in the tri-strip)
+0x00  12 bytes  point3 X/Y/Z, unused
+0x0C  4 bytes   U multiplier
+0x10  4 bytes   V multiplier
+0x14  4 bytes   material colour, unused
+0x18  4 bytes   jump to beginning of tri-strips, relative to geometry section
+0x1C  2 bytes   number of tri-strips in this material
+0x1E  2 bytes   texture index from TextureList
 ```
 
-Reading the next tri-strip begins immediately after the tri-strip end flag, `14000006`. The total number of tri-strips in the model is also stored in the Clump.
+The material tells the importer where the tri-strip group starts and which texture entry to use.
 
-### PSP version
+### WRLD/LVZ material rows
 
-Information will be added later.
+WRLD/LVZ material rows are compressed for faster reading and lower memory use. They often store texture IDs or hashes rather than full texture names.
 
-> This part of the article is unfinished. You can help the project by correcting and expanding it.
-
-The geometry is an array of tri-strips, UV coordinates, prelight, and normals.
-
-### WRLD geometry
-
-The number of vertices in a tri-strip is stored in the material row.
-
-The first tri-strip begins immediately after the material list.
+#### PS2 WRLD material-list header
 
 ```text
-tri-strip size = vertex count * one vertex-array row
+0x00  2 bytes  number of materials
+0x02  2 bytes  size of the material section
 ```
 
-In WRLD, one vertex-array row is 10 bytes.
-
-Each next tri-strip begins after the end of the previous one.
-
-One vertex-array row is 10 bytes:
+#### PSP WRLD material-list header
 
 ```text
-2b: UV.
-    Coordinates are calculated the same way as on PS2.
-2b: VCol.
-    The prelight calculation is the same as on PS2.
-2b: xCoord.
-    Calculated using WRLD scaling.
-2b: yCoord.
-    Calculated using WRLD scaling.
-2b: zCoord.
-    Calculated using WRLD scaling.
+0x00  4 bytes int    number of materials
+0x04  4 bytes float  unknown; often 0 for LODs
 ```
 
-## Manhunt 2 MDL version
-
-The Manhunt 2 MDL version has a similar structure on all platforms except Wii. It can be easily converted to any other version by simply transforming the format in which the game stores model geometry.
-
-An MDL can contain either one model or several models. The reading principle is described below.
-
-The PS2 and PSP MDL versions have the `.DFF` extension.
-
-### File structure
-
-#### Main header
-
-Header 1 has the typical structure used in all files on the engine. It differs only by signature. See the section about the main MDL header structure.
-
-#### MDL header and model-reading cycle
-
-This is a loop that reads each separate model.
-
-Header size: 8 bytes.
+#### LCS PS2 WRLD material row, 22 bytes
 
 ```text
-4b: jump to the first row of the model-search cycle
-4b: jump to the last row of the model-search cycle
+0x00  2 bytes int          texture ID
+0x02  2 bytes int          tri-strip size / vertex count with backface flag in high bit
+0x04  2 bytes half-float   U multiplier
+0x06  2 bytes half-float   V multiplier
+0x08  2 bytes              unknown, possibly flags
+0x0A  12 bytes             bounding box, 6 signed shorts
 ```
 
-Model-search cycle row:
+The strip-size field should be masked:
 
 ```text
-4b: offset to the next sub-model
-4b: offset to the previous sub-model
-4b: offset to the current sub-model
+strip_count = field & 0x7FFF
+backface_culling = (field & 0x8000) != 0
 ```
 
-When jumping to the offset of the current sub-model, the game reads one more intermediate offset, which finally leads to the geometry-reading cycle of the current sub-model.
-
-### PC version geometry
-
-#### Header
-
-Header size: 180 bytes.
+#### VCS PS2 WRLD material row, 24 bytes
 
 ```text
-4b: offset to the list of used textures.
-    The first texture receives index 0, the second receives index 1, and so on.
-4b: number of textures used in the model
-4b: offset to bones for the current model.
-    If this is 0, the model has no attached bones.
-4b: unknown
-4b: unknown, usually 1
-12b: padding
-4b: signature, 0x45D454
-4b: model size
-4b: unknown, usually 0
-4b: number of materials in the model
-4b: number of polygon indices.
-    Polygon count = polygon index count / 3.
-16b: 4 floats: X, Y, Z, and bounding-sphere radius
-12b: 3 floats, usually 1.0, 1.0, 1.0
-4b: number of vertices in the model
-12b: padding
-4b: stride for reading one vertex
-44b: unknown data.
-     Changing or zeroing these bytes has no visible effect in-game.
-4b: vertex parameters.
-    The game uses these parameters to determine which sections are present in the vertices,
-    such as Normals, VCol, Skin, and so on.
-32b: unknown data.
-     Changing or zeroing these bytes has no visible effect in-game.
+0x00  4 bytes int          tri-strip size and backface flag
+0x04  2 bytes int          texture ID
+0x06  2 bytes half-float   U multiplier
+0x08  2 bytes half-float   V multiplier
+0x0A  2 bytes              unknown, possibly flags
+0x0C  12 bytes             bounding box, 6 signed shorts
 ```
 
-#### Material list
-
-Located immediately after the header. Material-row length: 44 bytes.
+The VCS PS2 size field is interpreted differently:
 
 ```text
-24b: 6 floats: bounding box
-2b: number of polygon indices for the current material.
-    Polygon count = polygon index count for the current material / 3.
-2b: texture ID
-2b: number of polygon indices to skip before starting to read the required indices
-    for the current material.
-14b: unknown.
-     Changing or zeroing these bytes has no visible effect in-game.
+vertex_count = strip_size_field // 2
+backface_culling = (strip_size_field % 2) == 1
 ```
 
-#### Polygon indices
+#### LCS PSP WRLD material row, 10 or 24 bytes
 
-The polygon-index table is located immediately after the material list. Each index is 2 bytes. The number of indices is specified in the header.
+The row can be 10 or 24 bytes. The float in the PSP WRLD header is used to decide whether the extended data exists.
 
-#### Vertex structure and attached parameters
-
-Unlike DFF, where all vertex parameters are stored in separate tables, the PC-version MDL reads all parameters immediately after the vertex coordinates.
-
-The vertex-row size is determined by the vertex parameters in the header.
-
-Approximate structural order of vertex parameters in the PC-version MDL:
+Base 10-byte row:
 
 ```text
-12b: 3 floats: X, Y, Z
-20b: skinning:
-     4 floats [4b] for weights, 4 bytes [1b] for bone IDs
-8b: normals:
-    3 words [2b] for X, Y, Z normal components, then 2b = 0
-4b: VCol.
-    Stored as BGRA, not RGBA.
-8b: UV1, 2 floats
-8b: UV2, 2 floats.
-    Usually found in character models. This is the unwrap for bloodstain textures on the body.
+0x00  2 bytes int          texture ID
+0x02  2 bytes int          vertex count with backface flag in high bit
+0x04  2 bytes half-float   U multiplier
+0x06  2 bytes half-float   V multiplier
+0x08  2 bytes              unknown, possibly flags
 ```
+
+Extended 24-byte row:
+
+```text
+0x00  2 bytes int          texture ID
+0x02  2 bytes int          vertex count with backface flag in high bit
+0x04  2 bytes half-float   U multiplier
+0x06  2 bytes half-float   V multiplier
+0x08  2 bytes              unknown, possibly flags
+0x0A  2 bytes              unknown, possibly flags
+0x0C  12 bytes             bounding box, 6 signed shorts
+```
+
+#### VCS PSP WRLD material row, 24 bytes
+
+```text
+0x00  2 bytes int          texture ID
+0x02  2 bytes int          vertex count with backface flag in high bit
+0x04  2 bytes half-float   U multiplier
+0x06  2 bytes half-float   V multiplier
+0x08  2 bytes              unknown, possibly flags
+0x0A  2 bytes              unknown, possibly flags
+0x0C  12 bytes             bounding box, 6 signed shorts
+```
+
+---
+
+## PS2 geometry streams
+
+PS2 model geometry is stored as tri-strips. Each material can own one or more strips.
+
+A strip begins with a strip-start marker and ends with a strip-end marker.
+
+Known start sequence:
+
+```text
+6C018000
+```
+
+After the start marker, the strip vertex count is repeated twice. A technical sector follows:
+
+```text
+40404020
+```
+
+This technical block is used by the game renderer and can normally be skipped by importers.
+
+Known strip end marker:
+
+```text
+14000006
+```
+
+The next strip begins immediately after the end marker.
+
+### Block 79: positions
+
+Contains vertex positions.
+
+Each coordinate is a signed 16-bit integer.
+
+```text
+decoded_x = raw_x / 32768.0 * ScaleFactorX + TranslateFactorX
+decoded_y = raw_y / 32768.0 * ScaleFactorY + TranslateFactorY
+decoded_z = raw_z / 32768.0 * ScaleFactorZ + TranslateFactorZ
+```
+
+Block size:
+
+```text
+4 bytes block header + 6 bytes * vertex_count
+```
+
+A positions block is followed by a technical block:
+
+```text
+50505020
+```
+
+This can normally be skipped by importers.
+
+### Block 76: UV coordinates
+
+Contains UV coordinates.
+
+Each coordinate is an unsigned byte.
+
+Standalone MDL and WRLD/LVZ use different divisors:
+
+```text
+standalone MDL: u = raw_u / 128.0
+                v = raw_v / 128.0
+
+WRLD/LVZ:       u = raw_u / 255.0
+                v = raw_v / 255.0
+```
+
+Block size:
+
+```text
+4 bytes block header + 2 bytes * vertex_count
+```
+
+The U and V multipliers from the material row still need to be applied where appropriate.
+
+### Block 6F: GTA Stories prelight
+
+Contains GTA LCS/VCS vertex colour.
+
+Format:
+
+```text
+RGBA 5551, 16 bits per vertex
+```
+
+Block size:
+
+```text
+4 bytes block header + 2 bytes * vertex_count
+```
+
+### Block 6E: Manhunt 2 prelight
+
+Contains Manhunt 2 vertex colour.
+
+Format:
+
+```text
+BGRA, 4 bytes per vertex
+```
+
+Block size:
+
+```text
+4 bytes block header + 4 bytes * vertex_count
+```
+
+### Block 6A: normals
+
+Contains normal vectors.
+
+Each component is a signed byte.
+
+```text
+normal_x = raw_x / 127.0
+normal_y = raw_y / 127.0
+normal_z = raw_z / 127.0
+```
+
+Block size:
+
+```text
+4 bytes block header + 3 bytes * vertex_count
+```
+
+### Block 6C: skinning
+
+Contains skinning data for animated/skinned geometry.
+
+Each vertex has 4 influences. Each influence is packed into 4 bytes:
+
+```text
+1 byte   bone ID data
+3 bytes  weight data
+```
+
+Known rule for the bone ID byte:
+
+```text
+bone_index = raw_bone_id // 4
+```
+
+Block size:
+
+```text
+4 bytes block header + 16 bytes * vertex_count
+```
+
+A practical importer should normalize the four weights per vertex after unpacking, because malformed or platform-rounded data can otherwise produce visible deformation errors.
+
+---
+
+## Tri-strip conversion
+
+Tri-strips are not independent triangles. After decoding strip vertices, build triangles with alternating winding.
+
+Basic rule:
+
+```text
+for i in range(vertex_count - 2):
+    if i is even:
+        triangle = (i, i + 1, i + 2)
+    else:
+        triangle = (i + 1, i, i + 2)
+```
+
+Degenerate triangles should be skipped.
+
+Backface/culling flags may flip whether faces should be treated as one-sided or double-sided. Do not “fix” missing faces by blindly duplicating every triangle unless the target export format requires it.
+
+---
+
+## WRLD/LVZ geometry
+
+WRLD/LVZ geometry is MDL-like, but it is not identical to standalone MDL geometry.
+
+The number of vertices in a WRLD/LVZ tri-strip is stored in the material row.
+
+The first tri-strip begins immediately after the material list. Each following tri-strip begins after the previous strip’s vertex array.
+
+Known WRLD vertex row length:
+
+```text
+10 bytes
+```
+
+Known WRLD vertex row:
+
+```text
+0x00  2 bytes  UV
+0x02  2 bytes  vertex colour / prelight
+0x04  2 bytes  X coordinate
+0x06  2 bytes  Y coordinate
+0x08  2 bytes  Z coordinate
+```
+
+Coordinates are decoded using the WRLD geometry scale values.
+
+Prelight uses the same broad idea as PS2 Stories prelight.
+
+UVs are decoded using the WRLD divisor rather than the standalone MDL divisor.
+
+---
+
+## Skinning and animation notes
+
+This section is based on current working importer behaviour and should be treated as a practical implementation note, not a finalized file-format specification.
+
+### Bone IDs and frame IDs
+
+LCS ped and cutscene models use frame bone IDs. Known common LCS bone order:
+
+```text
+Root
+Pelvis
+Spine
+Spine1
+Neck
+Head
+Bip01 L Clavicle
+L UpperArm
+L Forearm
+L Hand
+L Finger
+Bip01 R Clavicle
+R UpperArm
+R Forearm
+R Hand
+R Finger
+L Thigh
+L Calf
+L Foot
+L Toe0
+R Thigh
+R Calf
+R Foot
+R Toe0
+```
+
+Known KAM-style bone IDs observed for this order:
+
+```text
+0
+1
+2
+3
+4
+5
+31
+32
+33
+34
+35
+21
+22
+23
+24
+25
+41
+42
+43
+2000
+51
+52
+53
+2001
+```
+
+VCS and LCS should not be assumed to use identical frame bone fields. In the known VCS frame layout, the field corresponding to the LCS bone ID can be unused or zero.
+
+### Inverse bone matrices
+
+The texture-list structure can point to an inverse bone-matrix table. For skinned models, this is part of the bind-pose/skinning solution.
+
+### LCS animation handedness
+
+Current working interpretation for LCS animation import:
+
+```text
+LCS anim quaternion handedness:
+    non-root body tracks need to be conjugated into the MDL local basis
+
+LCS compact 22-track map:
+    channel-order fallback can drive body/arms/legs before hash IDs are reliable
+
+LCS display-delta LBS:
+    the mesh should skin against the same displayed animated armature seen in the viewport
+```
+
+This is mainly an importer warning: if the armature looks correct but the mesh deforms in the opposite direction, the problem is probably not just bone names. It is likely a transform-space, handedness, or inverse-bind mismatch.
+
+### Compact animation tracks
+
+Some LCS animation banks appear to rely on a compact track order rather than fully reliable hash/name matching. A robust importer should support a channel-order fallback for the common body skeleton before relying only on IDs.
+
+---
+
+## Vehicle notes
+
+Vehicle frames use model information-node IDs. These IDs map important dummy nodes such as wheels, doors, bumpers, wings, bonnet, boot, and windscreen.
+
+### LCS vehicle information-node IDs
+
+```text
+0   simple frame
+1   wheel_rf_dummy
+2   wheel_rm_dummy
+3   wheel_rb_dummy
+4   wheel_lf_dummy
+5   wheel_lm_dummy
+6   wheel_lb_dummy
+7   bump_front_dummy
+8   bump_rear_dummy
+9   wing_rf_dummy
+10  wing_rr_dummy
+11  door_rf_dummy
+12  door_rr_dummy
+13  wing_lf_dummy
+14  wing_lr_dummy
+15  door_lf_dummy
+16  door_lr_dummy
+17  bonnet_dummy
+18  boot_dummy
+19  windscreen_dummy
+```
+
+### VCS vehicle information-node IDs
+
+```text
+0   simple frame
+1   unknown
+2   wheel_rf_dummy
+3   wheel_rm_dummy
+4   wheel_rb_dummy
+5   wheel_lf_dummy
+6   wheel_lm_dummy
+7   wheel_lb_dummy
+8   door_rf_dummy
+9   door_rr_dummy
+10  door_lf_dummy
+11  door_lr_dummy
+12  bump_front_dummy
+13  bump_rear_dummy
+14  wing_rf_dummy
+15  wing_lf_dummy
+16  wing_rr_dummy
+17  wing_lr_dummy
+18  bonnet_dummy
+19  boot_dummy
+20  windscreen_dummy
+```
+
+Vehicle extras are separate from the main Clump and should be parsed through the vehicle header’s extras array.
+
+Breakable/detachable part data can appear in the Atomic at offset `0x2A`.
+
+---
+
+## Manhunt 2 MDL
+
+Manhunt 2 uses a related format on multiple platforms. PS2 and PSP models may have the `.DFF` extension, but they are not normal RenderWare DFF files.
+
+The format can contain one model or multiple sub-models.
+
+### Main header
+
+The main header follows the same broad Leeds-engine dump-container idea, but with a different signature depending on file/platform.
+
+### Model-reading cycle
+
+Known header size:
+
+```text
+8 bytes
+```
+
+Known layout:
+
+```text
+0x00  4 bytes  jump to first row of model-search cycle
+0x04  4 bytes  jump to last row of model-search cycle
+```
+
+Known model-search row:
+
+```text
+0x00  4 bytes  offset to next sub-model
+0x04  4 bytes  offset to previous sub-model
+0x08  4 bytes  offset to current sub-model
+```
+
+The current-sub-model offset leads to another intermediate offset, which then leads to the geometry-reading cycle for that sub-model.
+
+### Manhunt 2 PC geometry header
+
+Known header size:
+
+```text
+180 bytes
+```
+
+Known layout:
+
+```text
+0x00  4 bytes   offset to list of used textures
+0x04  4 bytes   number of textures
+0x08  4 bytes   offset to bones for current model, or 0 if none
+0x0C  4 bytes   unknown
+0x10  4 bytes   unknown, usually 1
+0x14  12 bytes  padding
+0x20  4 bytes   signature, 0x45D454
+0x24  4 bytes   model size
+0x28  4 bytes   unknown, usually 0
+0x2C  4 bytes   material count
+0x30  4 bytes   polygon index count
+0x34  16 bytes  bounding sphere: X, Y, Z, radius
+0x44  12 bytes  usually 1.0, 1.0, 1.0
+0x50  4 bytes   vertex count
+0x54  12 bytes  padding
+0x60  4 bytes   vertex stride
+0x64  44 bytes  unknown
+0x90  4 bytes   vertex parameters
+0x94  32 bytes  unknown
+```
+
+### Manhunt 2 PC material row
+
+Known row length:
+
+```text
+44 bytes
+```
+
+Known layout:
+
+```text
+0x00  24 bytes  bounding box, 6 floats
+0x18  2 bytes   polygon-index count for this material
+0x1A  2 bytes   texture ID
+0x1C  2 bytes   number of polygon indices to skip
+0x1E  14 bytes  unknown
+```
+
+Polygon count:
+
+```text
+polygon_count = polygon_index_count / 3
+```
+
+### Manhunt 2 PC vertex row
+
+Unlike classic RenderWare DFF, vertex parameters are stored together in a single vertex row.
+
+Approximate known order:
+
+```text
+12 bytes  position, 3 floats
+20 bytes  skinning, 4 float weights + 4 byte bone IDs
+8 bytes   normals, 3 signed words plus 2 bytes padding/zero
+4 bytes   vertex colour, BGRA
+8 bytes   UV1, 2 floats
+8 bytes   UV2, 2 floats, often blood/body overlay unwrap
+```
+
+The actual row length depends on the vertex-parameter flags in the header.
+
+---
+
+## Open questions
+
+The following areas still need confirmation or per-platform testing:
+
+```text
+exact PSP standalone MDL geometry layout
+full meaning of all vertex-parameter flags
+complete render-method ID table
+full bone-parameter structure
+all cutscene ped/object header variants
+exact VCS skinned model bone mapping
+all Manhunt 2 platform differences, especially Wii
+the meaning of several unknown material/frame/atomic fields
+```
+
+Importer implementations should keep unknown fields instead of discarding them. For export/rebuild tools, preserving unknown data is safer than regenerating it.
+
+---
 
 ## Related GTA Stories formats
 
-File formats:
+Related file formats:
 
 ```text
 .anim
 .at3
 .cam
-.chk/.xtx
+.chk
+.xtx
 .col2
 .cut
 .dtz
 .ifp
-.img/.dir
+.img
+.dir
 .irx
 .gxt
 .lvz
 .mdl
 .pss
-.raw/.sdt
+.raw
+.sdt
 .scm
 .vb
 .wrld
 ```
 
-Tools:
+Related tools:
 
 ```text
 Apache
-Console Texture Explorer (PSP/PS2)
+Console Texture Explorer
 GTA Stories IMG Tool
 GTA Stories Texture Viewer
 GTA Stories Texture Explorer
@@ -679,3 +1096,6 @@ GTA Stories Map Converter v1.0
 UMD Gen
 YAIE
 ```
+
+---
+
