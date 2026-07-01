@@ -899,17 +899,16 @@ When parsing WRLD files, these blocks should not be mistaken for models, texture
 
 ## Known tools
 
-Known tools historically associated with WRLD/LVZ research include:
+Known tools include:
 
 ```text
-GTA Stories IMG Tool
-GTA LCS Texture Editor
-by HackMan128
+GTA Stories IMG Tool(old)
+GTA LCS Texture Editor(old)
 ```
 
 ```text
-Stories WRLD Tool
-LCS IPL generator
+Stories WRLD Tool(old)
+LCS IPL generator(old)
 by Heromant
 ```
 
@@ -918,8 +917,6 @@ GTA Stories Map Converter v1.0
 Manhunt2 PS2 to PC Level Converter
 by MAJEST1C_R3
 ```
-
-These tools were important for early research, but the format should now be documented directly rather than only described through old tool behavior.
 
 ## Related GTA Stories formats
 
