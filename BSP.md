@@ -12,11 +12,172 @@ A certain familiarity with C/C++, binary file structures, geometry, and level fo
 
 ## Manhunt 2 BSP overview
 
-Manhunt 2 uses BSP files to store level data used by the Leeds engine. The format is part of the game's level system and contains data required to represent and load the environment.
+Manhunt 2 uses `.BSP` files as part of the Leeds engine level format. They store world-level data used to reconstruct an environment rather than ordinary character or prop models.
 
-The exact contents and layout must be determined from Manhunt 2 data rather than inferred from Source, GoldSrc, or Quake documentation. Identical terms such as *BSP*, *node*, *leaf*, *plane*, *face*, or *collision* do not prove that the corresponding records have the same structure.
+The format is part of the same broader Leeds engine resource family as `.MDL` and `.WRLD`, but a Manhunt 2 BSP is its own file type. It must not be parsed as a Source, GoldSrc, Quake, or RenderWare BSP simply because it uses the same extension.
 
-Known work on the format includes community import and conversion tools for Manhunt level geometry and platform-specific level data. These tools demonstrate that the format can be parsed and converted, but the Manhunt 2 BSP layout remains separate from Valve's BSP formats.
+Known Manhunt 2 BSP files use a relocatable memory-image style layout. Instead of every field being stored as a simple file-relative offset, the unpacked data contains pointer-like values together with a relocation table. A loader or importer must unpack the resource, apply or interpret those relocations, and then follow the resulting structures.
+
+Some files are wrapped and compressed before the BSP data can be read. In the samples examined so far, the unpacked resource begins with the four-byte magic:
+
+```text
+DLRW
+```
+
+`DLRW` is `WRLD` written in little-endian byte order. This identifies the unpacked data as a Leeds world-level resource rather than a Valve BSP.
+
+A typical loading sequence is therefore:
+
+1. Read the outer file wrapper.
+2. Decompress the packed payload when required.
+3. Verify the unpacked `DLRW` magic.
+4. Read the world header and version.
+5. Read the relocation table.
+6. Resolve the root structure.
+7. Parse materials, textures, render data, or collision data according to the structures referenced by the root.
+
+The relocation count and root offset vary by file. They should always be read from the file rather than hard-coded.
+
+### Render data
+
+Renderable BSP data is stored in compact render blocks.
+
+The render blocks examined so far do not use a separate world-placement table comparable to a GTA `CEntity` pool. Instead, the geometry block itself contains the values required to rebuild its position in the level.
+
+Vertex positions are stored as signed 16-bit integers. They are not IEEE half-floats. Each render block also carries a scale and position used to reconstruct the final coordinates.
+
+The reconstruction used by the current importer is:
+
+```text
+position = rawVertex / 32768.0 * scale + blockPosition
+```
+
+Applied per component:
+
+```cpp
+float x = rawX / 32768.0f * scaleX + positionX;
+float y = rawY / 32768.0f * scaleY + positionY;
+float z = rawZ / 32768.0f * scaleZ + positionZ;
+```
+
+This means the decoded vertices are already placed in the BSP's world space after the block scale and position are applied.
+
+An importer may create the resulting Blender objects with object origins at `(0, 0, 0)`. That does not mean a placement record was lost. In this case, the placement has already been baked into the reconstructed vertex coordinates.
+
+A parser should preserve all three stages while debugging:
+
+- Raw signed 16-bit vertex values
+- Block scale and position
+- Final reconstructed world coordinates
+
+Treating the stored positions as float16 values produces incorrect geometry. Treating the block position as an additional object transform after reconstructing the vertices places the geometry twice.
+
+### Materials and textures
+
+The world header can reference a material table even when the file contains no renderable geometry.
+
+Materials and textures must therefore be handled independently from render-block discovery. A BSP may contain valid material or texture records while having no render blocks.
+
+Texture references in Leeds world resources may be hashes or compact identifiers rather than plain filenames. The exact lookup method depends on the platform and the surrounding resource set.
+
+A useful importer report should list at least:
+
+- Material count
+- Texture count
+- Render-block count
+- Collision-block count
+- Root offset
+- Relocation count
+- World version
+- Whether the file was compressed
+- Whether the file contains render data, collision data, or both
+
+### Collision-only BSP data
+
+Not every Manhunt 2 BSP contains renderable level geometry.
+
+Some BSP resources are collision-only. A collision-only file may still contain a valid `DLRW` header, relocations, materials, and textures while exposing no render blocks. Importing such a file as though it were a render BSP correctly produces no visible mesh.
+
+This distinction is important because an empty Blender collection does not automatically mean the parser failed. The importer must determine whether the root references render structures, collision structures, or both.
+
+Collision should be imported separately from visible geometry. It may use different structures, different vertex groupings, and different material information.
+
+### Platform differences
+
+Manhunt 2 BSP data exists in platform-specific forms.
+
+The PlayStation 2, PSP, and PC versions should not be assumed to use identical headers, packing, alignment, or geometry records. Community conversion tools exist because some level data requires structural conversion rather than a simple file copy.
+
+Known differences can include:
+
+- Outer compression or wrapping
+- Header layout
+- Pointer and relocation handling
+- Structure alignment
+- Compact vertex layout
+- Material and texture references
+- Render-data organization
+- Collision-data organization
+
+A parser should identify the platform before interpreting the body of the file.
+
+### Relationship to other Leeds world formats
+
+The Leeds engine also uses `.WRLD` resources for world-level data in Liberty City Stories, Vice City Stories, and Manhunt 2.
+
+Both `.BSP` and `.WRLD` can represent world or level resources, but the extension and internal layout depend on the game, platform, and resource pipeline. They should be treated as related Leeds world formats rather than assumed to be byte-for-byte identical.
+
+Related Leeds world resources can contain:
+
+- Geometry
+- Materials
+- Texture references
+- World-space placement
+- Collision
+- Area-specific data
+- Relocatable pointers
+- Resource tables
+
+The exact combination varies by file. A loader should follow the root structures present in the resource instead of assuming that every world file contains every category.
+
+### Validation
+
+A Manhunt 2 BSP importer should validate the file before creating geometry.
+
+Recommended checks include:
+
+```text
+unpacked magic is DLRW
+root offset is inside the unpacked data
+relocation table is inside the unpacked data
+every relocated pointer resolves inside a valid range
+material count is reasonable
+texture count is reasonable
+render-block count is reasonable
+vertex and index ranges remain inside their blocks
+scale and position values are finite
+collision-only files are not reported as missing render geometry
+```
+
+The importer should also log the original source offset for each parsed structure. This makes it possible to compare Blender output with the binary data and distinguish a bad pointer from a bad coordinate conversion.
+
+### Current understanding
+
+The following points are established from the files and import work completed so far:
+
+- Manhunt 2 BSP is a Leeds engine world-level format.
+- The unpacked world resource uses the `DLRW` magic.
+- The format can use an outer compressed wrapper.
+- The unpacked data uses relocatable pointer-style references.
+- Render blocks store signed 16-bit vertex positions.
+- Render-block scale and position reconstruct the final world coordinates.
+- A separate entity-style placement pass is not required for the compact render blocks examined so far.
+- Some BSP resources contain collision without render blocks.
+- Materials and textures may still be present in collision-only resources.
+- Platform-specific BSP data may require conversion rather than direct copying.
+- Source and GoldSrc BSP structures are useful only as comparisons and are not valid layouts for Manhunt 2.
+
+Unknown fields should remain explicitly marked as unknown until their behavior is confirmed across more than one file.
 
 ## Source and GoldSrc comparison
 
