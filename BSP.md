@@ -140,45 +140,6 @@ Related Leeds world resources can contain:
 
 The exact combination varies by file. A loader should follow the root structures present in the resource instead of assuming that every world file contains every category.
 
-### Validation
-
-A Manhunt 2 BSP importer should validate the file before creating geometry.
-
-Recommended checks include:
-
-```text
-unpacked magic is DLRW
-root offset is inside the unpacked data
-relocation table is inside the unpacked data
-every relocated pointer resolves inside a valid range
-material count is reasonable
-texture count is reasonable
-render-block count is reasonable
-vertex and index ranges remain inside their blocks
-scale and position values are finite
-collision-only files are not reported as missing render geometry
-```
-
-The importer should also log the original source offset for each parsed structure. This makes it possible to compare Blender output with the binary data and distinguish a bad pointer from a bad coordinate conversion.
-
-### Current understanding
-
-The following points are established from the files and import work completed so far:
-
-- Manhunt 2 BSP is a Leeds engine world-level format.
-- The unpacked world resource uses the `DLRW` magic.
-- The format can use an outer compressed wrapper.
-- The unpacked data uses relocatable pointer-style references.
-- Render blocks store signed 16-bit vertex positions.
-- Render-block scale and position reconstruct the final world coordinates.
-- A separate entity-style placement pass is not required for the compact render blocks examined so far.
-- Some BSP resources contain collision without render blocks.
-- Materials and textures may still be present in collision-only resources.
-- Platform-specific BSP data may require conversion rather than direct copying.
-- Source and GoldSrc BSP structures are useful only as comparisons and are not valid layouts for Manhunt 2.
-
-Unknown fields should remain explicitly marked as unknown until their behavior is confirmed across more than one file.
-
 ## Source and GoldSrc comparison
 
 The following sections preserve information about Source and GoldSrc BSP files for comparison. They describe Valve's formats, not the binary structure used by Manhunt 2.
