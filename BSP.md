@@ -36,7 +36,7 @@ A typical loading sequence is therefore:
 6. Resolve the root structure.
 7. Parse materials, textures, render data, or collision data according to the structures referenced by the root.
 
-The relocation count and root offset vary by file. They should always be read from the file rather than hard-coded.
+The relocation count and root offset vary by file.
 
 ### Render data
 
