@@ -1,1 +1,1 @@
-Welcome to the Wiki. Hopefully you'll find useful R* Leeds resources here(mainly borrowed from the defunct GTAModding.ru website, for now, until I write about these).
+Welcome to the Wiki. Hopefully you'll find useful R* Leeds resources here(mainly borrowed from the defunct GTAModding.ru website as well as other sources, for now, until I write about these).
