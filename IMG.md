@@ -1,66 +1,132 @@
 # IMG Archive
 
-In GTA `*.img` archives, game models, textures, collision files, binary IPL files, vehicle and pedestrian paths, animations, and external scripts are usually stored.
+GTA uses `*.img` archives to store game resources such as models, textures, collision files, binary IPL files, vehicle and pedestrian paths, animations, and external scripts.
 
-An IMG archive has the `.img` extension. These archives are divided into versions, and their formats are similar to each other, except for the version used by GTA IV.
+Several IMG formats are used across the series. GTA III, Vice City, Liberty City Stories, and Vice City Stories use the Version 1 layout. Liberty City Stories and Vice City Stories also use a directory-less variant referred to here as Version 1A. San Andreas uses Version 2. GTA IV uses Version 3.
 
 ## Contents
 
-1. [Structure](#structure)
-   1. [Version 1: GTA III, GTA Vice City, GTA LCS, GTA VCS](#version-1-gta-iii-gta-vice-city-gta-lcs-gta-vcs)
-   2. [Additional archives](#additional-archives)
-   3. [Version 1A: GTA LCS and GTA VCS](#version-1a-gta-lcs-and-gta-vcs)
-   4. [Version 2: GTA San Andreas](#version-2-gta-san-andreas)
-   5. [Additional archives, GTA San Andreas](#additional-archives-gta-san-andreas)
-   6. [Version 3: GTA IV](#version-3-gta-iv)
-      1. [Header](#header)
-      2. [Archive directory](#archive-directory)
-      3. [Reading encrypted archives](#reading-encrypted-archives)
-2. [Links](#links)
+1. [Version 1: GTA III, Vice City, LCS, VCS](#version-1-gta-iii-vice-city-lcs-vcs)
+   1. [IMG and DIR files](#img-and-dir-files)
+   2. [Sector alignment](#sector-alignment)
+   3. [DIR structure](#dir-structure)
+   4. [Stories Version 1 archives](#stories-version-1-archives)
+   5. [GTA3PS2.IMG, GTA3PSP.IMG, and GTA3PSPHR.IMG](#gta3ps2img-gta3pspimg-and-gta3psphrimg)
+   6. [Additional archives](#additional-archives)
+2. [Version 1A: GTA LCS and GTA VCS](#version-1a-gta-lcs-and-gta-vcs)
+   1. [Master and Slave WRLD streaming](#master-and-slave-wrld-streaming)
+   2. [Extracting Version 1A archives](#extracting-version-1a-archives)
+   3. [Building a DIR](#building-a-dir)
+3. [Version 2: GTA San Andreas](#version-2-gta-san-andreas)
+   1. [Header](#header)
+   2. [Entry](#entry)
+   3. [Archive expansion](#archive-expansion)
+   4. [Additional archives](#additional-archives-gta-san-andreas)
+4. [Version 3: GTA IV](#version-3-gta-iv)
+   1. [Header](#version-3-header)
+   2. [Archive directory](#archive-directory)
+   3. [File descriptors](#file-descriptors)
+   4. [File names](#file-names)
+   5. [Encrypted archives](#encrypted-archives)
 
-## Structure
+---
 
-### Version 1: GTA III, GTA Vice City, GTA LCS, GTA VCS
+## Version 1: GTA III, Vice City, LCS, VCS
 
-Version 1 archives consist of two files:
-
-```text
-IMG - file archive containing the actual game resources.
-      Usually has the *.img extension.
-
-DIR - directory for the archive contents.
-      Contains information about the files stored inside the IMG.
-      Usually has the *.dir extension.
-```
-
-The `*.img` format was designed for use on DVD or CD. This is probably where its internal name, **CDIMAGE**, comes from. Because of this, file sizes and file offsets are aligned to a DVD sector, which is **2048 bytes**.
-
-Even if a file is smaller than 2 KB, such as 218 bytes, it still takes 2 KB inside the archive.
-
-Files in the archive are usually:
+Version 1 uses two files:
 
 ```text
-not sorted
-not compressed
-stored one after another
-not arranged in a tree hierarchy
+IMG
+    Resource archive containing the file data.
+    Extension: .img
+
+DIR
+    Directory containing the archive file table.
+    Extension: .dir
 ```
 
-To find the total number of entries, or files, in a `*.img` archive, divide the size of the DIR file by 32.
+### IMG and DIR files
 
-The DIR contents are an array of 32-byte entries.
+The IMG contains the archived data. The DIR contains one fixed-size entry for each archived file.
 
-Each entry is repeated `n` times, where `n` is the total number of entries:
+Files are stored in 2048-byte blocks.
+
+The IMG data is generally:
 
 ```text
-4 bytes   DWORD     file offset in the *.img archive, in blocks, relative to the start of the archive
-4 bytes   DWORD     file size in the *.img archive, in blocks
-24 bytes  CHAR[24]  file name
+unsorted
+uncompressed
+stored sequentially
+not arranged as a directory tree
 ```
 
-As mentioned earlier, files inside the IMG archive are stored in 2 KB blocks.
+### Sector alignment
 
-In GTA LCS and GTA VCS, only these archives belong to Version 1:
+Version 1 uses 2048-byte sectors.
+
+All file offsets in the DIR are expressed in sectors rather than bytes.
+
+All file sizes in the DIR are also expressed in sectors.
+
+A file smaller than one sector still occupies one complete sector in the archive.
+
+Example:
+
+```text
+actual file size:       218 bytes
+stored sector count:    1
+space occupied in IMG:  2048 bytes
+```
+
+Byte offset:
+
+```text
+byte_offset = sector_offset * 2048
+```
+
+Allocated byte size:
+
+```text
+allocated_size = sector_count * 2048
+```
+
+The format's internal `CDIMAGE` naming comes from this sector-based archive system.
+
+### DIR structure
+
+A Version 1 DIR contains an array of 32-byte entries.
+
+Entry count:
+
+```text
+entry_count = dir_file_size / 32
+```
+
+Each entry:
+
+```text
+Offset  Size  Type       Description
+0x00    4     DWORD      File offset in IMG, in 2048-byte sectors
+0x04    4     DWORD      File size in IMG, in 2048-byte sectors
+0x08    24    CHAR[24]   File name
+```
+
+Binary layout:
+
+```text
+struct ImgDirEntry
+{
+    uint32 sectorOffset;
+    uint32 sectorCount;
+    char   fileName[24];
+};
+```
+
+The file name field occupies exactly 24 bytes.
+
+### Stories Version 1 archives
+
+In Liberty City Stories and Vice City Stories, the following archives use the Version 1 layout:
 
 ```text
 CUTS.IMG
@@ -70,165 +136,493 @@ GTA3PSP.IMG
 GTA3PSPHR.IMG
 ```
 
-All other archives belong to Version 1A.
+Other Stories IMG archives use the Version 1A streaming layout described below.
 
-This format is also used in other games, for example **Bully: Scholarship Edition**.
+The Version 1 format is also used by other Rockstar titles, including Bully: Scholarship Edition.
 
-`GTA3PS2.IMG`, `GTA3PSP.IMG`, and `GTA3PSPHR.IMG` have their own special case: they do not have the DIR file described above as a separate visible file. This is because the game loads these archives through several DIR files: one for animation objects, one for dynamic objects, and one for textures.
+### GTA3PS2.IMG, GTA3PSP.IMG, and GTA3PSPHR.IMG
+
+These archives do not use one visible external DIR file in the same way as a normal Version 1 archive.
+
+The game accesses their contents through several directory tables, including separate tables for:
+
+```text
+animation objects
+dynamic objects
+textures
+```
+
+The IMG data itself remains sector-aligned.
 
 ### Additional archives
 
-Using `gta_vc.dat` or `gta.dat`, custom IMG archives can be attached to the game.
+GTA III and Vice City can attach additional IMG archives through `gta.dat` or `gta_vc.dat`.
 
-The format is:
+Syntax:
 
 ```text
 CDIMAGE MODELS\FOO.IMG
 ```
 
-The IMG and DIR must have the same name and must be located in the `..\models\` directory.
+The IMG and DIR use the same base name.
 
-### Version 1A: GTA LCS and GTA VCS
-
-The only special feature of this version of the `*.img` archive is the lack of a DIR file.
-
-The only thing it still has in common with Version 1 is that files are aligned to the sector size, which is **2048 bytes**.
-
-Files are loaded from the archive through jumps, or offsets, from certain points in the leading file, the **master WRLD**, into the archive's dependent files, the **slave WRLD** files.
-
-To unpack the full contents of these archives, the master WRLD must be unpacked from the archive with the `.lvz` extension. This can be done with any Zlib unpacker, for example the one built into **Stories WRLD Tool**.
-
-After that, the start tables for the slave WRLD files and their subordinate radar textures must be found. These tables can be used to determine which part of the map the contents of a slave WRLD belong to.
-
-Each 32-byte row is the global header of a slave WRLD. At the end, it contains an offset to the continuation in the `*.img` archive with the same name as the LVZ.
-
-Automatic unpacking of these archives is performed by the `unimg` utility.
-
-Extracting WRLD files from `*.img`, as well as viewing and extracting resources from WRLD files, is implemented in **Stories WRLD Tool**.
-
-Viewing and editing textures in WRLD is possible with **GTA Stories Texture Explorer**.
-
-Theoretically, a DIR file can be built for such an archive. To create one, either extract the file table from `game.dtz`, or build a nameless DIR based on searching for file headers, for example with **YAIE**.
-
-### Version 2: GTA San Andreas
-
-Version 2 archives, used in GTA San Andreas, are a combined DIR and IMG in one `*.img` file.
-
-The file table has the same structure as in Version 1, but it is located at the beginning of the `*.img` file.
-
-Files are also stored in 2 KB blocks.
-
-File offsets are specified from the beginning of the archive itself, not from the end of the file list.
-
-#### Header
+Example:
 
 ```text
-4 bytes  CHAR[4]  archive signature, always "VER2"
-4 bytes  DWORD    total number of entries, or files
+MODELS\FOO.IMG
+MODELS\FOO.DIR
 ```
 
-#### Entry
+Both files are stored under the game's `models` directory.
 
-Each entry is repeated `n` times, where `n` is the total number of entries:
+---
+
+## Version 1A: GTA LCS and GTA VCS
+
+Version 1A is used by Liberty City Stories and Vice City Stories for streamed world archives.
+
+It keeps the 2048-byte sector alignment of Version 1 but removes the normal external DIR file.
+
+The archive is indexed through WRLD/LVZ world-streaming data rather than a conventional 32-byte DIR table.
+
+### Sector layout
+
+Files remain aligned to:
 
 ```text
-4 bytes   DWORD     file offset in the archive, in blocks
-4 bytes   DWORD     file size, in blocks
-24 bytes  CHAR[24]  file name
+2048 bytes
 ```
 
-The drawback of this format is that it is inconvenient to expand.
+Offsets are sector-based.
 
-If too many files are added, the directory starts being written over the first files in the archive. Because of that, the first files need to be moved to the end of the archive.
+A subordinate resource begins at:
+
+```text
+byte_offset = sector_offset * 2048
+```
+
+### Master and Slave WRLD streaming
+
+The master world resource is stored as an LVZ.
+
+The LVZ contains the Master WRLD.
+
+The Master WRLD contains tables describing subordinate streamed world resources.
+
+The subordinate resources are Slave WRLD files.
+
+The relationship is:
+
+```text
+LVZ
+    Master WRLD
+        -> Slave WRLD table
+        -> radar texture table
+        -> streamed resource references
+
+IMG
+    Slave WRLD data
+    radar texture data
+    other subordinate resources
+```
+
+Slave WRLD data contains a 32-byte global header.
+
+The header includes a continuation offset into the IMG archive associated with the LVZ.
+
+The Master WRLD tables are used to determine:
+
+```text
+where each Slave WRLD begins
+which world group it belongs to
+which subordinate radar texture belongs to it
+where the next streamed resource begins
+```
+
+### Extracting Version 1A archives
+
+The Master WRLD must first be obtained from the LVZ.
+
+The LVZ can be decompressed with a zlib-compatible decompressor.
+
+Stories WRLD Tool includes LVZ decompression and WRLD extraction support.
+
+After the Master WRLD is available, its subordinate resource tables can be read.
+
+The relevant tables include:
+
+```text
+Slave WRLD start table
+radar texture start table
+world-group information
+IMG continuation offsets
+```
+
+Each Slave WRLD begins with a 32-byte global WRLD header.
+
+The header contains the offset or continuation position for the related IMG data.
+
+Automatic extraction is implemented by the `unimg` utility.
+
+Stories WRLD Tool can:
+
+```text
+extract WRLD files from IMG archives
+open WRLD files
+view WRLD resources
+extract WRLD resources
+```
+
+GTA Stories Texture Explorer can view and edit textures stored through the WRLD resource system.
+
+### Building a DIR
+
+A Version 1A archive has no normal external DIR file, but a synthetic DIR can be built.
+
+Two approaches are documented:
+
+```text
+1. Extract a file table from game.dtz.
+
+2. Scan for resource headers and create a nameless DIR.
+```
+
+YAIE can be used for header-based archive scanning.
+
+A generated DIR does not change the original Version 1A streaming system. It provides a conventional sector table for tools that expect Version 1-style archive metadata.
+
+---
+
+## Version 2: GTA San Andreas
+
+San Andreas uses Version 2 IMG archives.
+
+Version 2 combines the archive directory and file data in the same `.img` file.
+
+The directory is stored at the beginning of the archive.
+
+File data remains aligned to 2048-byte sectors.
+
+Offsets are measured from the beginning of the IMG file.
+
+### Version 2 header
+
+Header size:
+
+```text
+8 bytes
+```
+
+Layout:
+
+```text
+Offset  Size  Type      Description
+0x00    4     CHAR[4]   Signature: "VER2"
+0x04    4     DWORD     Number of directory entries
+```
+
+Binary structure:
+
+```text
+struct ImgV2Header
+{
+    char   signature[4];   // "VER2"
+    uint32 entryCount;
+};
+```
+
+### Entry
+
+Each directory entry is 32 bytes.
+
+Layout:
+
+```text
+Offset  Size  Type       Description
+0x00    4     DWORD      File offset in archive, in 2048-byte sectors
+0x04    4     DWORD      File size, in 2048-byte sectors
+0x08    24    CHAR[24]   File name
+```
+
+Binary structure:
+
+```text
+struct ImgV2Entry
+{
+    uint32 sectorOffset;
+    uint32 sectorCount;
+    char   fileName[24];
+};
+```
+
+The full directory size is:
+
+```text
+directory_size = entry_count * 32
+```
+
+The first file data normally begins after the header and directory, aligned to the archive's sector rules.
+
+### Archive expansion
+
+The Version 2 directory occupies space at the beginning of the IMG.
+
+Adding more directory entries increases the size of the directory.
+
+If the directory grows far enough to overlap the first archived file, the affected file data must be moved farther into the archive.
+
+This is why expanding a Version 2 IMG can require relocating the first stored files.
 
 ### Additional archives, GTA San Andreas
 
-Using `gta.dat`, custom IMG archives can be attached to the game.
+San Andreas can attach additional IMG archives through `gta.dat`.
 
-The format is:
+Syntax:
 
 ```text
 IMG MODELS\FOO.IMG
 ```
 
-By default, GTA San Andreas supports 8 IMG archives, 5 of which can be attached through `gta.dat`.
+The game supports 8 IMG archives by default.
 
-This limit can be raised with **IMG Limit Adjuster**.
+Five additional archives can be attached through `gta.dat`.
 
-### Version 3: GTA IV
+IMG Limit Adjuster can increase this limit.
 
-This version of the archive has a more complex structure.
+---
 
-The only thing it has in common with the older versions is that files are aligned to the sector size, which is **2048 bytes**.
+## Version 3: GTA IV
 
-The archive directory may be encrypted.
+GTA IV uses Version 3 IMG archives.
 
-#### Header
+The file format differs substantially from the older sector-table layouts, although file data is still aligned around 2048-byte sectors.
 
-The file header is always 20 bytes.
+The archive directory can be encrypted.
 
-```text
-4 bytes  DWORD  identifier, 0xA94E2A52.
-                If this field has a different value, the archive is encrypted.
+## Version 3 header
 
-4 bytes  DWORD  version, always 3
-
-4 bytes  DWORD  object count
-
-4 bytes  DWORD  directory size, in bytes
-
-2 bytes  WORD   directory entry size.
-                This must always be 0x10.
-
-2 bytes  WORD   unknown
-```
-
-#### Archive directory
-
-The archive directory consists of two parts:
+Header size:
 
 ```text
-file descriptors
-file names
+20 bytes
 ```
 
-File descriptors contain the offset and size of each file inside the archive.
-
-Depending on how the file is loaded, the descriptor fields may differ.
-
-For RSC files, the size and number of allocated memory blocks, or pages, are specified.
-
-For normal files, the total length is specified.
-
-The descriptor format, RSC or non-RSC, can be determined by the highest bit of the `dwLength` field. For RSC files, this bit is 1.
-
-First comes an array of 16-byte descriptors:
+Layout:
 
 ```text
-Size     Field name      Purpose                  RSC files                         Other files
-4 bytes  DWORD dwLength  object size in memory    flags field from the RSC header   object size
-4 bytes  DWORD dwVersion resource version         version field from the RSC header unused
-4 bytes  DWORD dwOffset  position in IMG          offset in blocks                  offset in blocks
-2 bytes  WORD  wSectorCount object size on disk   block count                       block count
-2 bytes  WORD  wPaddingSize object size on disk   PaddingSize + bit 13 set          PaddingSize
+Offset  Size  Type   Description
+0x00    4     DWORD  Identifier: 0xA94E2A52
+0x04    4     DWORD  Version: 3
+0x08    4     DWORD  Object count
+0x0C    4     DWORD  Directory size in bytes
+0x10    2     WORD   Directory entry size, must be 0x10
+0x12    2     WORD   Unknown
 ```
 
-`PaddingSize` is the size of unused space in the last block.
+Binary structure:
 
-After the descriptors come the file names, separated by `\x00`, or a null byte, in the same order as the descriptors.
+```text
+struct ImgV3Header
+{
+    uint32 identifier;
+    uint32 version;
+    uint32 objectCount;
+    uint32 directorySize;
+    uint16 directoryEntrySize;
+    uint16 unknown;
+};
+```
 
-#### Reading encrypted archives
+Expected values:
 
-If the archive identifier is not `0xA94E2A52`, the archive is considered encrypted.
+```text
+identifier          = 0xA94E2A52
+version             = 3
+directoryEntrySize  = 0x10
+```
 
-To read such an archive, read the header, which is 20 bytes, but decrypt only the first 16 bytes.
+If the identifier does not equal `0xA94E2A52`, the archive directory header is encrypted.
 
-After that, check the identifier again.
+## Archive directory
 
-If the identifier is correct, read the directory. The directory size is taken from the decrypted header.
+The Version 3 archive directory has two parts:
 
-Then decrypt the directory, rounding the size down to a multiple of 16.
+```text
+1. file descriptors
+2. file names
+```
 
-For example, if the specified size is 259 bytes, only the first 256 bytes are decrypted.
+The descriptor array comes first.
 
-The encryption is the standard encryption used by GTA IV: **AES**.
+The names follow in descriptor order.
+
+## File descriptors
+
+Each descriptor is 16 bytes.
+
+The meaning of some fields depends on whether the archived file is an RSC resource.
+
+The highest bit of `dwLength` identifies the descriptor form.
+
+```text
+dwLength high bit = 1  -> RSC file
+dwLength high bit = 0  -> non-RSC file
+```
+
+Descriptor layout:
+
+```text
+Offset  Size  Field           RSC file                          Non-RSC file
+0x00    4     dwLength        RSC header flags                  Object size
+0x04    4     dwVersion       RSC header version                Unused
+0x08    4     dwOffset        Offset in IMG, in blocks          Offset in IMG, in blocks
+0x0C    2     wSectorCount    On-disk block count               On-disk block count
+0x0E    2     wPaddingSize    PaddingSize + bit 13 set          PaddingSize
+```
+
+Binary structure:
+
+```text
+struct ImgV3Entry
+{
+    uint32 dwLength;
+    uint32 dwVersion;
+    uint32 dwOffset;
+    uint16 wSectorCount;
+    uint16 wPaddingSize;
+};
+```
+
+### RSC descriptors
+
+For an RSC entry:
+
+```text
+dwLength
+    contains the flags field from the RSC header
+
+dwVersion
+    contains the version field from the RSC header
+
+dwOffset
+    contains the archive offset in blocks
+
+wSectorCount
+    contains the on-disk block count
+
+wPaddingSize
+    contains PaddingSize with bit 13 set
+```
+
+The descriptor stores memory/page information required by the RSC resource loader rather than only a simple file length.
+
+### Non-RSC descriptors
+
+For a non-RSC entry:
+
+```text
+dwLength
+    total object size
+
+dwVersion
+    unused
+
+dwOffset
+    archive offset in blocks
+
+wSectorCount
+    on-disk block count
+
+wPaddingSize
+    unused bytes in the final block
+```
+
+### PaddingSize
+
+`PaddingSize` is the unused area at the end of the final stored block.
+
+For non-RSC files:
+
+```text
+wPaddingSize = PaddingSize
+```
+
+For RSC files:
+
+```text
+wPaddingSize = PaddingSize with bit 13 set
+```
+
+## File names
+
+The file-name table follows the descriptor array.
+
+Names are stored as null-terminated strings:
+
+```text
+filename.ext\x00
+filename2.ext\x00
+filename3.ext\x00
+...
+```
+
+The name order matches the descriptor order.
+
+Descriptor `n` uses file name `n`.
+
+## Encrypted archives
+
+A Version 3 archive is treated as encrypted when the header identifier does not initially equal:
+
+```text
+0xA94E2A52
+```
+
+Reading procedure:
+
+```text
+1. Read the 20-byte archive header.
+
+2. Decrypt only the first 16 bytes of the header.
+
+3. Check the identifier again.
+
+4. Read the directory size from the decrypted header.
+
+5. Read the directory.
+
+6. Round the decrypt length down to a multiple of 16 bytes.
+
+7. Decrypt that portion of the directory.
+```
+
+Example:
+
+```text
+directory size:      259 bytes
+AES block size:       16 bytes
+bytes decrypted:     256 bytes
+bytes left as-is:      3 bytes
+```
+
+The encryption used by GTA IV IMG archives is AES.
+
+The first 16 bytes of the header are encrypted because AES operates on 16-byte blocks.
+
+The final 4 bytes of the 20-byte header are not included in that first decrypted block.
+
+For the directory:
+
+```text
+decrypt_size = directory_size & ~0xF
+```
+
+Equivalent:
+
+```text
+decrypt_size = (directory_size // 16) * 16
+```
+
+Only `decrypt_size` bytes are decrypted.
+
+Any remaining bytes after that aligned length remain outside the AES operation.
