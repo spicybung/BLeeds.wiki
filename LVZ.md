@@ -4,14 +4,12 @@
 
 An LVZ is the top-level world resource for a streamed map area. It contains shared world resources, world-group data, subordinate WRLD references, placement-related tables, interior data, timeobject data, 2dfx data, resource lookup tables, and pointer relocation information.
 
-LVZ is part of the same format family as `*.wrld`. The difference is role:
+File roles:
 
 ```text
 .lvz   Master WRLD
 .wrld  subordinate WRLD
 ```
-
-It is not a RenderWare BSP and it is not an archive format.
 
 ## Contents
 
@@ -53,10 +51,6 @@ LVZ is used by GTA Stories on PSP and PS2.
 | Vice City Stories | PSP | LVZ | VCS PSP material rows and VCS world tables |
 | Vice City Stories | PS2 | LVZ | VCS PS2 material rows and VCS world tables |
 
-LCS and VCS use the same Master WRLD concept but do not use identical binary layouts.
-
-PSP and PS2 world geometry are not interchangeable.
-
 ## Binary conventions
 
 Unless stated otherwise:
@@ -90,7 +84,7 @@ Stories world data is little-endian.
 
 ## World hierarchy
 
-The world stream is organized around one Master WRLD and a set of subordinate resources.
+World hierarchy:
 
 ```text
 Master WRLD / LVZ
@@ -113,8 +107,6 @@ Master WRLD / LVZ
 +-- interiors
 +-- radar texture references, LCS
 ```
-
-The Master WRLD supplies the shared namespace and the group transforms used by subordinate WRLDs.
 
 ## High-level binary layout
 
@@ -264,7 +256,7 @@ AA AA AA AA ...
 
 ## Resource identification table
 
-The resource identification table resolves world resource IDs to data inside the LVZ.
+The resource identification table maps resource IDs to LVZ data.
 
 For the Master WRLD:
 
@@ -293,7 +285,7 @@ Subordinate WRLDs use explicit resource IDs and therefore use a different row la
 
 ## World groups
 
-Subordinate WRLD coordinates are stored relative to a world group.
+Subordinate WRLD coordinates are relative to a world group.
 
 The Master WRLD contains the table that connects subordinate WRLD files to those groups.
 
@@ -304,13 +296,9 @@ Earlier format notes describe group entries with fields such as:
 4b  group X offset
 ```
 
-The group data supplies the basis used to convert local subordinate coordinates into full map coordinates.
-
-The complete group-row layout is not fully documented.
-
 ## Subordinate WRLD references
 
-LVZ references the subordinate world files used by the area.
+Subordinate world references:
 
 These include:
 
@@ -323,8 +311,6 @@ AREA WRLD, VCS
 ### Slave WRLD
 
 Slave WRLDs contain section-local resources and placement data.
-
-Typical contents:
 
 ```text
 models
@@ -340,8 +326,6 @@ relocation table
 
 Triggered WRLDs contain alternate or conditional world data.
 
-Examples:
-
 ```text
 destroyed building state
 mission-specific object state
@@ -352,8 +336,6 @@ temporary replacement geometry
 ### AREA WRLD
 
 VCS also uses AREA WRLD resources.
-
-AREA WRLD belongs to the same streamed world-resource system and contains area-specific resources.
 
 ## Timeobject table
 
@@ -377,7 +359,7 @@ Row:
 0x02  2b  IPL/object ID
 ```
 
-The row links an object ID to a time or game-state condition.
+The row links an object ID to a time/state value.
 
 ## 2dfx table
 
@@ -394,7 +376,7 @@ Row size:
 48 bytes
 ```
 
-2dfx records store world effects attached to map locations or objects.
+2dfx records store world effects.
 
 Examples include:
 
@@ -432,11 +414,11 @@ Row:
 0x04  2b  interior Slave WRLD number
 ```
 
-This table links subordinate WRLD files to interior loading data.
+The table links subordinate WRLD files to interior data.
 
 ## Radar texture table
 
-LCS uses radar texture references in the Master WRLD.
+LCS Master WRLD contains radar texture references.
 
 The table fields are:
 
@@ -445,15 +427,9 @@ The table fields are:
 0x33C  radar texture-start table pointer
 ```
 
-Radar textures are stored in CHK resources and streamed from IMG.
-
-The radar texture count is tied to the subordinate world set.
-
-Triggered WRLDs do not carry normal radar texture entries.
-
 ## Model resources
 
-LVZ model resources use Leeds world-model structures rather than embedded standalone `.mdl` files.
+LVZ stores world-model structures directly.
 
 A world model can contain:
 
@@ -469,13 +445,9 @@ translation values
 render method data
 ```
 
-World models are packed for streamed rendering.
-
-Loose MDL and WRLD/LVZ model data share high-level structures but use different material and geometry layouts.
-
 ## Material data
 
-WRLD/LVZ material rows are smaller than loose MDL material rows.
+WRLD/LVZ material rows are compact.
 
 A world material row contains:
 
@@ -487,22 +459,14 @@ flags
 optional bounding box
 ```
 
-The exact row format depends on:
-
 ```text
 game
 platform
 ```
 
-The material list appears directly before the compact strip data.
-
 ## Geometry data
 
 WRLD/LVZ geometry is organized as triangle strips.
-
-The first strip begins directly after the material list.
-
-Each material record supplies the strip size or vertex count.
 
 One documented compact world vertex row is:
 
@@ -545,7 +509,7 @@ Degenerate triangles are discarded when converting strips to triangle lists.
 
 ## Texture resources
 
-World materials normally use texture IDs rather than texture names.
+World materials use texture IDs.
 
 Texture lookup follows the world resource tables:
 
@@ -555,7 +519,7 @@ material texture ID
     -> CHK/XTX texture resource
 ```
 
-Relevant texture formats include:
+Texture formats:
 
 ```text
 .chk
@@ -566,7 +530,7 @@ Radar CHK files use the same Leeds relocation model as WRLD.
 
 ## Placement data
 
-Placement data is stored in subordinate WRLDs and linked through Master WRLD group data.
+Placement data is stored in subordinate WRLDs.
 
 One documented placement/scaling record is 80 bytes:
 
@@ -606,7 +570,7 @@ position
 
 ## Local and global coordinates
 
-Subordinate WRLD transforms are local to the world group.
+Subordinate WRLD transforms are group-local.
 
 Final transform:
 
@@ -683,8 +647,6 @@ Row size:
 ```text
 10 or 24 bytes
 ```
-
-The PSP material-list header controls which form is present.
 
 Compact row:
 
@@ -768,7 +730,7 @@ A 1 bit
 
 ## LVZ and WRLD
 
-LVZ and WRLD are the same world-resource family with different roles.
+LVZ/WRLD roles:
 
 ```text
 LVZ
@@ -789,11 +751,7 @@ WRLD
     linked Triggered WRLDs
 ```
 
-A subordinate WRLD depends on the Master WRLD for global placement and shared resource lookup.
-
 ## LVZ and DTZ
-
-LVZ and DTZ both use Leeds relocated resource structures but contain different classes of data.
 
 ### LVZ
 
@@ -826,17 +784,13 @@ resource mapping
 embedded runtime data
 ```
 
-LVZ is world data.
-
-DTZ is game-data and metadata storage.
-
 ## LVZ and IMG/DIR
 
 IMG stores resource sectors.
 
-DIR stores archive names and sector locations.
+DIR stores names and sector locations.
 
-LVZ stores the world structure that references streamed resources.
+LVZ stores Master WRLD data.
 
 ```text
 IMG   raw archived resources
@@ -845,8 +799,6 @@ DTZ   game metadata/resource mapping
 LVZ   Master WRLD
 WRLD  subordinate world section
 ```
-
-Changing an IMG entry does not change the world relationships stored in LVZ/WRLD.
 
 ## Related formats
 
