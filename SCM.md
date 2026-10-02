@@ -1,164 +1,279 @@
+# SCM
 
-Game scripts are stored in the `main.scm` file.
+`main.scm` is the compiled game script used by GTA III, GTA Vice City, GTA San Andreas, Liberty City Stories, and Vice City Stories.
 
-This file is an untyped binary file with a defined structure. When it is decompiled, the resulting source file has a layout that follows this structure exactly.
+The file contains the script header, the main script body, mission code, and, in San Andreas, references to external scripts stored in `script.img`.
 
-## Contents
-
-1. [General structure](#general-structure)
-   1. [Header](#header)
-   2. [Main section](#main-section)
-      1. [Opcode](#opcode)
-      2. [Expression](#expression)
-      3. [Label](#label)
-   3. [Missions](#missions)
-   4. [External scripts](#external-scripts)
-
-## General structure
-
-The structure of the text source is what matters here first of all, since working with the binary compiled file is the decompiler's job.
-
-So, what structure should a typical source file have so that it can be successfully compiled into a working `main.scm`?
-
-The `main.scm` file consists of these parts:
+A decompiled SCM source is arranged in the same order:
 
 ```text
 header
 main
 missions
+external scripts, San Andreas
 ```
+
+## Contents
+
+1. [File layout](#file-layout)
+2. [Header](#header)
+   1. [Object block](#object-block)
+   2. [Mission block](#mission-block)
+   3. [External-script block](#external-script-block)
+   4. [Unknown San Andreas header fields](#unknown-san-andreas-header-fields)
+3. [Main script](#main-script)
+4. [Threads](#threads)
+5. [Opcodes](#opcodes)
+6. [Expressions](#expressions)
+7. [Labels and jumps](#labels-and-jumps)
+   1. [Unconditional jumps](#unconditional-jumps)
+   2. [Gosub and return](#gosub-and-return)
+   3. [Conditional jumps](#conditional-jumps)
+8. [Missions](#missions)
+9. [External scripts](#external-scripts)
+10. [San Andreas script.img](#san-andreas-scriptimg)
+11. [Source-only compiler constructs](#source-only-compiler-constructs)
+12. [Binary/source relationship](#binarysource-relationship)
+
+---
+
+## File layout
+
+A normal decompiled `main.scm` source is arranged as:
+
+```text
+HEADER
+
+MAIN
+
+MISSION 0
+MISSION 1
+MISSION 2
+...
+
+EXTERNAL SCRIPT 0
+EXTERNAL SCRIPT 1
+...
+```
+
+External scripts are only part of the San Andreas source layout.
+
+The header describes data that the compiler places before the main executable script code.
+
+The main section runs the persistent game threads.
+
+Mission bodies follow the main section in the same order listed in the mission header.
+
+San Andreas external scripts follow the mission section.
+
+---
 
 ## Header
 
-At the very top of the source file, you can see the header.
+The decompiled header is written with `DEFINE` statements.
 
-It is a set of fields that define part of the header structure. Each field starts with the word `DEFINE`.
+Common header blocks are:
 
-The first part of the header is the model segment, or model block. It begins with this line:
+```text
+DEFINE OBJECTS
+DEFINE OBJECT ...
+DEFINE MISSIONS
+DEFINE MISSION ...
+```
+
+San Andreas adds:
+
+```text
+DEFINE EXTERNAL_SCRIPTS
+DEFINE SCRIPT ...
+DEFINE UNKNOWN_EMPTY_SEGMENT
+DEFINE UNKNOWN_THREADS_MEMORY
+```
+
+A stripped source without mission or external-script tables can omit the normal header.
+
+## Object block
+
+The imported-object block starts with:
 
 ```text
 DEFINE OBJECTS 389
 ```
 
-The word `DEFINE` tells the compiler that this line is part of the header.
+The number after `OBJECTS` is the number of object entries that follow.
 
-`OBJECTS` tells the compiler that this line defines the size of the object segment. More precisely, it defines the number of objects whose names will be listed below.
-
-`389` is the number of these objects. This number can differ between source files.
-
-Allowed values are positive numbers and zero.
-
-See also: object limits.
-
-After this line, the object names are listed.
+Valid values are:
 
 ```text
-DEFINE OBJECT INFO                     // Object number -1
+0
+positive integer
 ```
 
-The word `OBJECT` tells the compiler that this line contains the name of an imported model.
+The object list follows immediately:
 
-A special feature of these models is that they do not need to be loaded before use. In the script, they are referenced not by their real ID, but by the ordinal number shown in the comment, in this case `-1`.
+```text
+DEFINE OBJECT INFO
+DEFINE OBJECT SOME_MODEL
+DEFINE OBJECT ANOTHER_MODEL
+```
 
-For example:
+Imported objects are addressed by their position in the object table rather than by the normal IDE model ID.
+
+Example:
+
+```text
+DEFINE OBJECT INFO
+```
+
+The same model can later appear as:
 
 ```text
 0213: $PICKUP_INFO_HOSPITAL = create_pickup #INFO type 3 at 2027.77 -1420.52 16.49
 ```
 
-or:
+or as its imported-object index:
 
 ```text
 0213: $PICKUP_INFO_HOSPITAL = create_pickup -1 type 3 at 2027.77 -1420.52 16.49
 ```
 
-`INFO` is the name of the DFF model from `gta3.img` or another archive.
+`INFO` is the model name.
 
-The first model in the list is not used by the game.
+The first imported-object slot is unused by the game, which is why the first visible imported model is referenced as `-1`.
 
-Note that this header segment is optional and does not have to be specified.
+Models already defined through IDE data can be referenced by their normal model ID and do not need an imported-object entry.
 
-If you do not specify which models should be compiled as imported models, the compiler will do this for you when it detects model names used in the script that are not present in IDE files.
+If imported objects are omitted from source, Sanny Builder can generate entries for model names that are used by the script but not present in loaded IDE data.
 
-Models from IDE files can be used by their ID, so they do not need to be specified in the header.
+## Mission block
 
-See also: objects in SA.
-
-The second part of the header is the mission segment. It begins with this line:
+The mission block starts with:
 
 ```text
 DEFINE MISSIONS 135
 ```
 
-This specifies how many missions will be present in this source file.
+The value is the number of mission entries.
 
-The compiler will look for exactly this number of missions. If there are fewer or more, an error will occur.
+Exactly that number of `DEFINE MISSION` entries must follow.
 
-After specifying the total number of missions, the missions are listed:
-
-```text
-DEFINE MISSION 0 AT @INITIAL           // Initial 1
-```
-
-Breaking down this line:
-
-After the word `DEFINE`, the word `MISSION` tells the compiler that this line defines the beginning of a mission.
-
-After it comes the mission's ordinal number. This number is used by the `start_mission` opcode.
-
-After the word `AT`, the mission label must be specified. This label is where the mission starts.
-
-This line can also contain a comment with the mission name from the original `main.scm`.
-
-Display of original mission names can be disabled in the program options.
-
-See also: creating a mission in SA.
-
-The header parts described above are common to all games supported by Sanny Builder.
-
-The following header parts are specified only for **San Andreas**.
+Example:
 
 ```text
-DEFINE EXTERNAL_SCRIPTS 78 // Use -1 in order not to compile AAA script
+DEFINE MISSION 0 AT @INITIAL
+DEFINE MISSION 1 AT @INTRO_1
+DEFINE MISSION 2 AT @MISSION_TWO
 ```
 
-This part of the header defines external scripts.
-
-After the word `EXTERNAL_SCRIPTS`, the total number of external scripts is specified.
-
-In the source file, these scripts must be located immediately after all missions.
-
-As with missions, the compiler will look for the specified number of scripts.
-
-Note that external scripts include a special script named `AAA`.
-
-The contents of this script are filled in by the compiler. This is done only for the purpose of matching the original game files as closely as possible.
-
-If `EXTERNAL_SCRIPTS` is set to `0`, the `AAA` script will still be compiled.
-
-To prevent this, specify `-1` as the value. In that case, `script.img` will not be created at all.
-
-Version 3.0 also allows the `AAA` script to be overwritten. To do that, create your own script and give it this name.
-
-An external script is defined with a line like this:
+Format:
 
 ```text
-DEFINE SCRIPT PLAYER_PARACHUTE AT @PLCHUTE // 0
+DEFINE MISSION <index> AT @<label>
 ```
 
-Here, `PLAYER_PARACHUTE` is the script name in `script.img`.
+Fields:
 
-`@PLCHUTE` is the name of the label where the script body starts.
+```text
+MISSION
+    declares a mission entry
 
-The comment contains the script's ordinal number, which is used by opcodes, for example:
+index
+    mission number used by start_mission
+
+AT
+    begins the mission start-label field
+
+@label
+    label where the mission body begins
+```
+
+Example:
+
+```text
+DEFINE MISSION 0 AT @INITIAL
+```
+
+Mission number `0` starts at:
+
+```text
+:INITIAL
+```
+
+The mission order in the source must match the mission order in the header.
+
+The mission count must match the number of mission definitions.
+
+## External-script block
+
+San Andreas adds external-script definitions.
+
+Header:
+
+```text
+DEFINE EXTERNAL_SCRIPTS 78
+```
+
+The value is the number of external scripts compiled into `script.img`.
+
+Each external script is declared with:
+
+```text
+DEFINE SCRIPT PLAYER_PARACHUTE AT @PLCHUTE
+```
+
+Format:
+
+```text
+DEFINE SCRIPT <name> AT @<label>
+```
+
+Fields:
+
+```text
+name
+    script name stored in script.img
+
+label
+    source label where the script body begins
+```
+
+External-script ordinal numbers are used by script opcodes.
+
+Example:
 
 ```text
 08A9: load_external_script 0
 ```
 
-After the external script segment, there are two more blocks whose purpose is unknown.
+External script `0` corresponds to the first defined external script.
 
-Most likely, the game does not use these values.
+### AAA script
+
+San Andreas reserves the `AAA` external script.
+
+The compiler can generate it automatically for compatibility with the original file layout.
+
+Header behavior:
+
+```text
+DEFINE EXTERNAL_SCRIPTS 0
+```
+
+still produces the `AAA` script.
+
+To suppress `script.img` generation:
+
+```text
+DEFINE EXTERNAL_SCRIPTS -1
+```
+
+Sanny Builder 3 also allows a custom `AAA` external script to be supplied by defining a script with that name.
+
+External scripts are placed after all mission bodies in the decompiled source.
+
+## Unknown San Andreas header fields
+
+San Andreas sources can contain:
 
 ```text
 DEFINE UNKNOWN_EMPTY_SEGMENT 0
@@ -166,69 +281,124 @@ DEFINE UNKNOWN_EMPTY_SEGMENT 0
 DEFINE UNKNOWN_THREADS_MEMORY 574
 ```
 
-If you are using a stripped script, such as `stripped.txt`, without missions and scripts, you do not need to specify the header at all.
+These values belong to the San Andreas header.
 
-The header template can be inserted in the editor with the `headsa` or `headvc` macro.
+Their exact runtime purpose is not documented in the supplied material.
 
-## Main section
+---
 
-Immediately after the header comes the main block of the script, called the **main**.
+## Main script
 
-This is where all threads that are created and run during the game are located.
+The main section begins immediately after the header.
 
-The beginning of the main section is marked by the comment:
+Decompiler output commonly marks it with:
 
 ```text
-//-------------MAIN---------------.
+//-------------MAIN---------------
 ```
 
-The main section consists of a set of separate threads.
+The first automatically running thread is the `MAIN` thread.
 
-The very first thread, which is automatically started by the game, is the `MAIN` thread. It starts with this opcode:
+It begins with:
 
 ```text
 03A4: name_thread 'MAIN'
 ```
 
-All other threads are activated from this thread with opcode `004F` or `00D7`.
+`MAIN` creates the other game threads during a new game.
 
-Note that these opcodes are essentially the same, except `004F` can also pass parameters into the thread being created.
-
-This note about creating threads from `MAIN` applies only to a new game.
-
-When loading a saved game, the game restores previously created threads by itself.
-
-Threads consist of opcodes, expressions, and labels.
-
-During compilation, the script may also contain constructions such as:
+Thread creation opcodes include:
 
 ```text
-VAR..END
-CONST..END
-FOR..END
+004F
+00D7
 ```
 
-and so on.
+`004F` can pass parameters to the new thread.
 
-It may also contain directives. These exist only to make working with the code more convenient.
+When loading a save, already-created threads are restored from the save data rather than created again from the beginning of `MAIN`.
 
-See also: coding in Sanny Builder 3.
+The main section ends where Mission 0 begins.
 
-After compilation, these constructions are converted in one way or another into opcodes, expressions, or labels.
+---
 
-### Opcode
+## Threads
 
-An opcode, or **Operation Code**, is a number that represents one of the instructions for the game's script parser.
+A script thread is a sequence of script instructions executed by the SCM virtual machine.
 
-It tells the parser which specific sequence of actions must be executed, taking the passed parameters into account.
+A thread contains:
 
-For example, `0001` is the operation code for `wait`. It tells the engine to pause execution of the thread for the number of milliseconds passed as the parameter of that opcode.
+```text
+opcodes
+expressions
+labels
+jumps
+local variables
+global variables
+conditions
+```
 
-All opcodes are stored in the INI file.
+Example:
 
-### Expression
+```text
+03A4: name_thread 'MAIN'
 
-An expression is an opcode with a mathematical or logical operation.
+:MAIN_LOOP
+0001: wait 0
+0002: jump @MAIN_LOOP
+```
+
+A thread runs until it is stopped or reaches an ending opcode.
+
+Mission code and external scripts use the same basic execution model.
+
+---
+
+## Opcodes
+
+An opcode is a numeric SCM instruction.
+
+Example:
+
+```text
+0001: wait 0
+```
+
+`0001` is the opcode.
+
+`wait` is the textual command name.
+
+`0` is its parameter.
+
+An opcode tells the game's script interpreter which operation to execute and how to interpret the following parameters.
+
+Example:
+
+```text
+0001: wait 1000
+```
+
+This pauses the current thread for 1000 milliseconds.
+
+Sanny Builder resolves opcode numbers and parameter definitions through its opcode INI data.
+
+Opcode syntax in decompiled source generally follows:
+
+```text
+<opcode>: <command> <parameters>
+```
+
+Example:
+
+```text
+03A4: name_thread 'MAIN'
+```
+
+---
+
+## Expressions
+
+Sanny Builder can display some opcodes as expressions.
 
 Examples:
 
@@ -238,93 +408,108 @@ $var += 1
 &10 = 0
 ```
 
-and so on.
+Expressions represent arithmetic, assignment, or comparison operations.
 
-Some expressions can be written without specifying the opcode number, as shown in the examples above.
+Examples include:
 
-Logical expressions, or conditions, are used to check values.
+```text
+assignment
+addition
+subtraction
+comparison
+logical checks
+```
 
-### Label
+Expressions compile back into SCM opcodes and parameters.
 
-A label is an identifier that marks a position in the script.
+A source expression is therefore syntax used by the compiler/decompiler, not a separate runtime bytecode class.
 
-The label name must be unique.
+---
 
-In essence, it is a number that represents the offset from the beginning of the main section or mission to the place where the label is located.
+## Labels and jumps
 
-In code, it is written with the `:` symbol:
+A label marks a bytecode position.
+
+Source label:
 
 ```text
 :MAIN_177
 ```
 
-Labels are useless by themselves if nothing uses them.
-
-Using a label means jumping to it with one of the special opcodes.
-
-There are two kinds of jumps to a label:
+Reference to the label:
 
 ```text
-conditional
-unconditional
+@MAIN_177
 ```
 
-An unconditional jump is performed with opcodes such as `jump` and `gosub`.
+A label name must be unique within the source namespace used by the compiler.
+
+During compilation, label references become script offsets.
+
+The offset is relative to the relevant script block, such as the main script or a mission body.
+
+## Unconditional jumps
+
+An unconditional jump transfers execution directly to another label.
+
+Example:
 
 ```text
 jump @MAIN_177
 ```
 
-Note that a label name used for a jump begins with the `@` symbol.
-
-When the automatic list is enabled, the editor will show a list of labels used in the code.
-
-When the game reaches this opcode, it immediately jumps to the place in the script where the label is located:
+Execution resumes at:
 
 ```text
 :MAIN_177
 ```
 
-The special feature of the `gosub` command is that after jumping to the label, the game can, and must, return back after it reaches the `return` command.
+Typical unconditional control-flow commands include:
 
 ```text
-...
+jump
+goto
+gosub
+```
+
+## Gosub and return
+
+`gosub` jumps to a label while keeping a return point.
+
+Example:
+
+```text
 gosub @MAIN_177
 $var += 1
-...
 
 :MAIN_177
 $var = 1
 return
 ```
 
-When the game reaches the `gosub` command, it immediately jumps to the specified label, to this command:
+Execution order:
 
 ```text
+gosub @MAIN_177
+
+:MAIN_177
 $var = 1
-```
+return
 
-After executing this command, it goes to the `return` command.
-
-The meaning of `return` is:
-
-```text
-return to the place where the last gosub was called
-```
-
-In this example, it returns to this command:
-
-```text
 $var += 1
 ```
 
-The commands `jump`, or `goto`, `gosub`, and `return` are basic concepts in any programming language.
+`return` resumes execution immediately after the most recent `gosub`.
 
-A conditional jump, unlike an unconditional jump, is performed only when a certain condition is met.
+`gosub` is used for reusable script subroutines.
 
-For this, the `jump_if_false`, or `jf`, opcode is used.
+## Conditional jumps
 
-It is part of every condition in scripts.
+SCM conditions set the current condition result.
+
+`jump_if_false` transfers execution when that result is false.
+
+Example:
 
 ```text
 00D6: if
@@ -333,72 +518,253 @@ It is part of every condition in scripts.
 0913: run_external_script 75
 ```
 
-In this example, the script first checks whether external script `75` is loaded into memory.
-
-After opcode `08AB`, the condition state will be either true or false, depending on whether the script is loaded.
-
-The condition state determines two different game behaviors after the check.
-
-If the condition is true, meaning the script is loaded, the game skips the `jump_if_false` opcode.
-
-The next step is therefore opcode `0913`.
-
-If the condition is false, meaning the script is not loaded, the game executes the `jump_if_false` opcode and jumps to the label:
+Execution:
 
 ```text
-@MAIN_4492
+08AB
+    checks whether external script 75 is loaded
+
+condition = true
+    004D does not jump
+    0913 runs external script 75
+
+condition = false
+    004D jumps to @MAIN_4492
 ```
 
-The meaning is visible from the words `jump_if_false`: jump if false.
+`004D` is the normal `jump_if_false` opcode used by SCM conditions.
 
-The main section ends where the missions begin.
+The basic pattern is:
+
+```text
+if
+    condition
+jump_if_false @FAIL
+
+success path
+
+:FAIL
+```
+
+---
 
 ## Missions
 
-The mission block starts with the label of mission zero from the header. In the original, this is:
+Mission code begins after the main section.
+
+Mission 0 begins at the label declared for mission 0 in the header.
+
+Example header:
+
+```text
+DEFINE MISSION 0 AT @INITIAL
+```
+
+Mission body:
 
 ```text
 :INITIAL
 ```
 
-Usually there is a comment there:
+Decompiler output often inserts comments such as:
 
 ```text
-//-------------Mission 0---------------.
+//-------------Mission 0---------------
 ```
 
-A special feature of missions is that only one mission can be running in the game at the same time.
+Only one mission runs at a time.
 
-After the `start_mission` command, the game fully loads the mission body into a separate memory area. After that, it works with it as with a normal thread from the main section.
+`start_mission` loads the selected mission body into a separate mission memory area.
 
-Everything said about opcodes, expressions, and labels in the main section is also true for missions.
+After loading, the mission executes as a script thread.
 
-A mission, like a normal thread, ends with the `end_thread` command.
+Mission code uses the same elements as main-script code:
 
-All missions in the source file must appear in the same order as in the file header.
+```text
+opcodes
+expressions
+labels
+conditions
+jumps
+local variables
+```
 
-A mission must be one solid block. It is not allowed to place part of one mission inside the body of another.
+A mission ends with an ending opcode such as:
+
+```text
+end_thread
+```
+
+Mission bodies must appear in the same order as their `DEFINE MISSION` entries.
+
+Mission code must remain contiguous. One mission cannot be split around another mission body.
+
+---
 
 ## External scripts
 
-In **San Andreas**, some game scripts are moved into a separate file named `script.img`.
-
-It consists of a set of small SCM files.
-
-Their difference from the main `main.scm` file is that they do not have a header.
-
-When decompiled, these scripts are added to the end of the source file, forming its fourth part.
-
-Therefore, the beginning of this block is the end of the mission block.
-
-The label of the first external script should be there, if external scripts are used.
-
-Usually there is a comment there:
+San Andreas stores some scripts outside `main.scm` in:
 
 ```text
-//-------------External script 0 (PLAYER_PARACHUTE)---------------.
+script.img
 ```
 
-An external script is a normal thread with its own opcodes, expressions, and labels.
+Each entry in `script.img` is a small SCM script.
 
-This thread is loaded into a separate memory area.
+External scripts do not have their own full `main.scm` header.
+
+When Sanny Builder decompiles a complete San Andreas script set, the external script bodies are appended after the missions.
+
+Example marker:
+
+```text
+//-------------External script 0 (PLAYER_PARACHUTE)---------------
+```
+
+The script begins at the label declared in the header:
+
+```text
+DEFINE SCRIPT PLAYER_PARACHUTE AT @PLCHUTE
+```
+
+Body:
+
+```text
+:PLCHUTE
+```
+
+An external script is a normal SCM thread with:
+
+```text
+opcodes
+expressions
+labels
+conditions
+jumps
+```
+
+It is loaded into a separate script memory area.
+
+---
+
+## San Andreas script.img
+
+`script.img` contains the compiled external SCM scripts.
+
+The main script references them by external-script index.
+
+Relevant commands include:
+
+```text
+load_external_script
+external_script ... loaded
+run_external_script
+```
+
+Example:
+
+```text
+08A9: load_external_script 0
+```
+
+A condition can test whether an external script has finished loading:
+
+```text
+08AB: external_script 75 loaded
+```
+
+It can then be executed:
+
+```text
+0913: run_external_script 75
+```
+
+The index used by these opcodes corresponds to the order of `DEFINE SCRIPT` entries in the header.
+
+---
+
+## Source-only compiler constructs
+
+Sanny Builder source can contain higher-level constructs that do not exist as separate structures in compiled SCM bytecode.
+
+Examples:
+
+```text
+VAR
+...
+END
+
+CONST
+...
+END
+
+FOR
+...
+END
+```
+
+It can also contain compiler directives and macros.
+
+These constructs are converted during compilation into normal SCM data:
+
+```text
+opcodes
+parameters
+labels
+jumps
+variables
+```
+
+Examples such as `headsa` and `headvc` are editor/compiler macros used to insert standard header templates.
+
+They are not stored in the compiled `main.scm`.
+
+---
+
+## Binary/source relationship
+
+The decompiled source is a readable representation of the compiled SCM.
+
+Source:
+
+```text
+:MAIN_LOOP
+0001: wait 0
+0002: jump @MAIN_LOOP
+```
+
+Compiled form contains:
+
+```text
+opcode
+typed parameters
+encoded label offset
+```
+
+The source label name itself is not stored as the textual string `MAIN_LOOP`.
+
+It becomes an address or offset used by the jump opcode.
+
+The same applies to many compiler conveniences:
+
+```text
+symbolic model names
+labels
+expressions
+macros
+high-level source blocks
+```
+
+The compiled SCM contains the binary values required by the script interpreter.
+
+The source file is therefore organized to reproduce:
+
+```text
+header metadata
+main bytecode
+mission bytecode
+external-script definitions
+external-script bytecode
+```
+
+in the order expected by the game.
