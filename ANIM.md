@@ -4,7 +4,7 @@
 
 ANIM stores animation clips, per-bone transform tracks, compressed keyframes, timing, bone identifiers, and relocation data. The skeleton itself is stored in the model file. ANIM supplies transforms that are matched to the model's frame/bone hierarchy.
 
-The format is not RenderWare IFP. Leeds games can use IFP alongside ANIM, but the two formats have different containers, track structures, compression, and bone mapping.
+The format is not RenderWare IFP. Leeds games may use IFP alongside ANIM, but the two formats have different containers, track structures, compression, and bone mapping.
 
 ## Contents
 
