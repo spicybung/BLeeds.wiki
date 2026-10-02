@@ -1,546 +1,894 @@
 # LVZ
 
-`*.lvz` is the master world file used by Rockstar Leeds in the GTA Stories engine. It appears in **Grand Theft Auto: Liberty City Stories** and **Grand Theft Auto: Vice City Stories**, and is closely related to the `*.wrld` files used by the same engine family.
+`*.lvz` is the **Master WRLD** format used by Rockstar Leeds in **Grand Theft Auto: Liberty City Stories** and **Grand Theft Auto: Vice City Stories**.
 
-An LVZ is best understood as a **Master WRLD**. It is not just a loose archive and it is not a normal RenderWare world. It is a Leeds engine world container that holds the main streaming/world data for a map area, along with references and headers for related world chunks.
+An LVZ is the top-level world resource for a streamed map area. It contains shared world resources, world-group data, subordinate WRLD references, placement-related tables, interior data, timeobject data, 2dfx data, resource lookup tables, and pointer relocation information.
 
-In RenderWare terms, it fills a role similar to a BSP/world file, but the internal layout is specific to the Leeds engine and to the target platform. The format is tied to the way the PSP and PS2 versions store models, textures, placement data, and render-ready geometry.
+LVZ is part of the same format family as `*.wrld`. The difference is role:
+
+```text
+.lvz   Master WRLD
+.wrld  subordinate WRLD
+```
+
+It is not a RenderWare BSP and it is not an archive format.
 
 ## Contents
 
-1. [General information](#general-information)
-2. [Relationship with WRLD](#relationship-with-wrld)
-3. [Master, Slave, and Triggered WRLDs](#master-slave-and-triggered-wrlds)
-4. [High-level structure](#high-level-structure)
-5. [Dump-container header](#dump-container-header)
-6. [Pointer reallocation table](#pointer-reallocation-table)
-7. [Methods table](#methods-table)
-8. [World header](#world-header)
-9. [Model data](#model-data)
-10. [Texture data](#texture-data)
-11. [Material data](#material-data)
-12. [Geometry data](#geometry-data)
-13. [Object placement data](#object-placement-data)
-14. [Interior and visibility data](#interior-and-visibility-data)
-15. [Platform differences](#platform-differences)
-16. [LVZ compared with DTZ](#lvz-compared-with-dtz)
-17. [LVZ compared with IMG/DIR](#lvz-compared-with-imgdir)
-18. [Known related files](#known-related-files)
-19. [Research notes](#research-notes)
+1. [Game and platform coverage](#game-and-platform-coverage)
+2. [Binary conventions](#binary-conventions)
+3. [World hierarchy](#world-hierarchy)
+4. [High-level binary layout](#high-level-binary-layout)
+5. [Global container header](#global-container-header)
+6. [Pointer relocation](#pointer-relocation)
+7. [Master WRLD header](#master-wrld-header)
+8. [Resource identification table](#resource-identification-table)
+9. [World groups](#world-groups)
+10. [Subordinate WRLD references](#subordinate-wrld-references)
+11. [Timeobject table](#timeobject-table)
+12. [2dfx table](#2dfx-table)
+13. [Interior table](#interior-table)
+14. [Radar texture table](#radar-texture-table)
+15. [Model resources](#model-resources)
+16. [Material data](#material-data)
+17. [Geometry data](#geometry-data)
+18. [Texture resources](#texture-resources)
+19. [Placement data](#placement-data)
+20. [Local and global coordinates](#local-and-global-coordinates)
+21. [Platform-specific material rows](#platform-specific-material-rows)
+22. [LVZ and WRLD](#lvz-and-wrld)
+23. [LVZ and DTZ](#lvz-and-dtz)
+24. [LVZ and IMG/DIR](#lvz-and-imgdir)
+25. [Related formats](#related-formats)
+26. [Undocumented fields](#undocumented-fields)
 
-## General information
+## Game and platform coverage
 
-LVZ files are used for world streaming. They contain the master world data for an area and cooperate with other world files loaded by the engine.
+LVZ is used by GTA Stories on PSP and PS2.
 
-The name `LVZ` is usually associated with the master world file. A matching area may also use slave or triggered WRLD data. The master file contains the main resource layout and the data needed by the engine to find, load, and render parts of the world.
+| Game | Platform | Master world format | Main differences |
+|---|---|---|---|
+| Liberty City Stories | PSP | LVZ | PSP material rows and compact PSP geometry |
+| Liberty City Stories | PS2 | LVZ | PS2 material rows and PS2 world geometry |
+| Vice City Stories | PSP | LVZ | VCS PSP material rows and VCS world tables |
+| Vice City Stories | PS2 | LVZ | VCS PS2 material rows and VCS world tables |
 
-The format should not be treated as a generic archive format. Although it contains many resource-like sections, the internal data is arranged as live engine structures. Many fields are pointers, offsets, linked-list nodes, or compact render data that only make sense after the game has fixed up the file in memory.
+LCS and VCS use the same Master WRLD concept but do not use identical binary layouts.
 
-Because of this, an LVZ parser usually has to handle:
+PSP and PS2 world geometry are not interchangeable.
 
-```text
-container header
-pointer relocation data
-method/render callback references
-world headers
-model records
-texture records
-material records
-geometry records
-placement records
-visibility or sector records
-linked object/frame/atomic-style structures
-```
+## Binary conventions
 
-The exact set of sections can differ between game, platform, and world file type.
-
-## Relationship with WRLD
-
-LVZ and WRLD are part of the same world format family.
-
-A WRLD file stores world-rendering data: geometry, textures, materials, object placement, and engine-side structures used to render the map. An LVZ is the master version of this format.
-
-The common model is:
+Unless stated otherwise:
 
 ```text
-LVZ  = Master WRLD
-WRLD = Slave or triggered world data, depending on usage
+1b   = 1 byte
+2b   = 2 bytes
+4b   = 4 bytes
+6b   = 6 bytes
+8b   = 8 bytes
+12b  = 12 bytes
+16b  = 16 bytes
+24b  = 24 bytes
+32b  = 32 bytes
+48b  = 48 bytes
+64b  = 64 bytes
+80b  = 80 bytes
+
+u8   = unsigned 8-bit integer
+s8   = signed 8-bit integer
+u16  = unsigned 16-bit integer
+s16  = signed 16-bit integer
+u32  = unsigned 32-bit integer
+s32  = signed 32-bit integer
+f16  = IEEE-754 half float
+f32  = IEEE-754 single-precision float
+ptr  = 32-bit local offset before relocation
 ```
 
-The master file usually contains the most important shared data for the area. Slave WRLDs contain additional geometry or resources. Triggered WRLDs are loaded only when a specific condition or zone requires them.
+Stories world data is little-endian.
 
-This is why LVZ should be documented together with WRLD instead of as a completely separate unrelated format.
+## World hierarchy
 
-## Master, Slave, and Triggered WRLDs
-
-The Leeds engine world format can be divided into three practical categories.
-
-### Master WRLD / LVZ
-
-The master world file contains the main world structure for an area.
-
-It can contain:
+The world stream is organized around one Master WRLD and a set of subordinate resources.
 
 ```text
-common models
-common textures
-world geometry
-material rows
-object placement data
-interior information
-visibility information
-headers for slave WRLDs
-headers for triggered WRLDs
-engine method references
-pointer relocation information
+Master WRLD / LVZ
+|
++-- shared resource table
++-- world groups
++-- subordinate WRLD references
+|   |
+|   +-- Slave WRLD
+|   |   +-- local resources
+|   |   +-- placement tables
+|   |   +-- linked Triggered WRLDs
+|   |
+|   +-- Triggered WRLD
+|       +-- alternate resources
+|       +-- alternate world state
+|
++-- timeobjects
++-- 2dfx
++-- interiors
++-- radar texture references, LCS
 ```
 
-The master file is the central world file. It is the safest place to look when trying to understand how an area is assembled.
+The Master WRLD supplies the shared namespace and the group transforms used by subordinate WRLDs.
+
+## High-level binary layout
+
+```text
+LVZ / Master WRLD
+|
++-- 0x00  global container header
+|
++-- 0x20  Master WRLD header
+|   +-- resource identification table pointer
+|   +-- world-group table
+|   +-- subordinate WRLD references
+|   +-- Triggered WRLD references
+|   +-- timeobject count + table pointer
+|   +-- 2dfx count + table pointer
+|   +-- interior count + table pointer
+|   +-- radar count + table pointer, LCS
+|
++-- resource identification table
+|
++-- world resource data
+|   +-- models
+|   +-- textures
+|   +-- materials
+|   +-- geometry
+|
++-- object/world tables
+|
++-- relocation/common FAT table
+```
+
+The Master header is 800 bytes.
+
+## Global container header
+
+The WRLD-family global container header is 32 bytes.
+
+```text
+0x00  4b  signature
+0x04  4b  WRLD type
+0x08  4b  WRLD size
+0x0C  4b  relocation/common FAT offset
+0x10  4b  relocation/common FAT offset, repeated
+0x14  4b  relocation entry count
+0x18  4b  continuation address in IMG
+0x1C  4b  reserved
+```
+
+### Signature
+
+Stored signature:
+
+```text
+DLRW
+```
+
+This is `WRLD` in little-endian byte order.
+
+### WRLD type
+
+```text
+1  Master WRLD / LVZ
+0  subordinate WRLD
+```
+
+### Continuation address
+
+The field at `0x18` is used by streamed subordinate resources stored in IMG.
+
+For Master WRLD data:
+
+```text
+0x18 = 0
+```
+
+in normal files.
+
+## Pointer relocation
+
+LVZ stores local offsets in fields that become runtime pointers after loading.
+
+The relocation/common FAT table contains the locations of pointer fields.
+
+```text
+pointer field location
+    -> listed in relocation table
+    -> local offset stored in field
+    -> loader adds resource base address
+    -> runtime pointer
+```
+
+The relocation header fields are:
+
+```text
+0x0C  relocation table offset
+0x10  relocation table offset copy
+0x14  relocation entry count
+```
+
+Each relocation entry is a 32-bit offset identifying a pointer-bearing field.
+
+## Master WRLD header
+
+The Master WRLD header begins at:
+
+```text
+0x20
+```
+
+Header size:
+
+```text
+800 bytes
+```
+
+The first documented field is:
+
+```text
+0x20  4b  resource identification table pointer
+```
+
+The header also contains world-group data, subordinate world references, and the fixed table references near the end of the structure.
+
+Documented fields near the end of the header:
+
+```text
+0x320  4b  timeobject row count
+0x324  4b  timeobject table pointer
+
+0x328  4b  2dfx row count
+0x32C  4b  2dfx table pointer
+
+0x330  4b  interior WRLD row count
+0x334  4b  interior table pointer
+
+0x338  4b  radar texture count
+0x33C  4b  radar texture-start table pointer
+```
+
+The radar fields are used by LCS.
+
+Unused/alignment areas can contain:
+
+```text
+AA AA AA AA ...
+```
+
+## Resource identification table
+
+The resource identification table resolves world resource IDs to data inside the LVZ.
+
+For the Master WRLD:
+
+```text
+row size = 4 bytes
+```
+
+Row:
+
+```text
+0x00  4b  resource pointer/offset
+```
+
+The resource ID is implied by the row index.
+
+Example:
+
+```text
+row 0 -> resource ID 0
+row 1 -> resource ID 1
+row 2 -> resource ID 2
+...
+```
+
+Subordinate WRLDs use explicit resource IDs and therefore use a different row layout.
+
+## World groups
+
+Subordinate WRLD coordinates are stored relative to a world group.
+
+The Master WRLD contains the table that connects subordinate WRLD files to those groups.
+
+Earlier format notes describe group entries with fields such as:
+
+```text
+4b  pointer/offset to subordinate WRLD starts
+4b  group X offset
+```
+
+The group data supplies the basis used to convert local subordinate coordinates into full map coordinates.
+
+The complete group-row layout is not fully documented.
+
+## Subordinate WRLD references
+
+LVZ references the subordinate world files used by the area.
+
+These include:
+
+```text
+Slave WRLD
+Triggered WRLD
+AREA WRLD, VCS
+```
 
 ### Slave WRLD
 
-A slave WRLD contains additional world data used by the current area.
+Slave WRLDs contain section-local resources and placement data.
 
-It may contain:
+Typical contents:
 
 ```text
-extra models
-extra textures
-extra world geometry
-extra placement records
+models
+textures
+resource table
+placement tables
+local transforms
+linked Triggered WRLD table
+relocation table
 ```
-
-A slave WRLD depends on the master file for context. It should not always be interpreted as a complete standalone map.
 
 ### Triggered WRLD
 
-A triggered WRLD is loaded only when required by the game.
+Triggered WRLDs contain alternate or conditional world data.
 
-Typical use cases include:
+Examples:
 
 ```text
-interiors
-mission-specific world changes
-streamed chunks enabled by trigger zones
-alternate visibility states
-special map pieces
+destroyed building state
+mission-specific object state
+open/closed structure state
+temporary replacement geometry
 ```
 
-Triggered WRLDs let the game keep memory usage lower by loading only the world pieces that are currently needed.
+### AREA WRLD
 
-## High-level structure
+VCS also uses AREA WRLD resources.
 
-An LVZ file follows the same general idea as other Leeds engine dump-container files. The file begins with a small container header. That header points to tables used by the engine to convert stored local pointers into usable memory pointers.
+AREA WRLD belongs to the same streamed world-resource system and contains area-specific resources.
 
-The broad layout is:
+## Timeobject table
+
+The timeobject table is referenced from:
 
 ```text
-LVZ dump-container header
-pointer reallocation table
-methods table
-world root/header structures
-texture list or texture references
-model/atomic/clump-like structures
-material list
-geometry list
-object placement data
-visibility/interior/sector data
-string/name data
-platform-specific render data
+0x320  count
+0x324  table pointer
 ```
 
-The order is not always friendly for manual reading. Some data is only reachable by following pointers or relocated offsets. A parser should not assume that every important structure is laid out linearly after the previous one.
-
-## Dump-container header
-
-LVZ uses the Leeds engine dump-container style header.
-
-The same style appears in MDL and DTZ files. The header identifies the dumped engine object, its size, and the tables needed to fix pointers after loading.
-
-A typical header is:
+Row size:
 
 ```text
-0x00  4b   signature
-0x04  4b   usually 0
-0x08  4b   size of the dump-container
-0x0C  4b   size of the data inside the container
-0x10  4b   pointer/offset to the pointer reallocation table
-0x14  4b   number of pointers in the pointer reallocation table
-0x18  4b   pointer/offset to the methods table
-0x1C  2b   number of virtual-method pointers
-0x1E  2b   number of render-method pointers
+4 bytes
 ```
 
-For MDL files the signature is usually shown as `ldm`. For LVZ/WRLD-family files, the exact signature should be checked from the file being parsed instead of blindly assuming the MDL signature.
-
-The important part is not only the signature. The important part is that the file stores engine pointers as file-local values. The game repairs these pointers after loading the container.
-
-## Pointer reallocation table
-
-The pointer reallocation table is one of the most important parts of the file.
-
-It contains offsets to every field in the file that stores a pointer. When the game loads the file, it walks this table and converts those stored values into valid memory addresses.
-
-In practical terms:
+Row:
 
 ```text
-stored pointer field -> points somewhere inside the LVZ data
-relocation table     -> tells the loader where pointer fields are located
-loader fixup         -> converts local pointer values to real memory pointers
+0x00  2b  trigger/state value
+0x02  2b  IPL/object ID
 ```
 
-This means LVZ data often looks confusing if read as ordinary raw offsets. A structure may contain many values that are not simple integers. They may be local pointers waiting to be relocated.
+The row links an object ID to a time or game-state condition.
 
-Any serious LVZ reader should first identify and apply, or at least understand, the pointer relocation table.
+## 2dfx table
 
-## Methods table
-
-The methods table stores function/method references used by the engine.
-
-The table is usually split into two groups:
+The 2dfx table is referenced from:
 
 ```text
-virtual methods
-rendering methods
+0x328  count
+0x32C  table pointer
 ```
 
-The virtual-method section is more important for DTZ and higher-level engine structures. The rendering-method section is important for model/world rendering. In MDL files, render methods are connected to Atomics. In LVZ/WRLD files, they help describe how world geometry or world objects should be drawn.
-
-These are not normal file offsets to geometry. They are engine callback references or method identifiers. A tool can usually preserve them without fully understanding every callback, but deleting or corrupting them can make the game fail to render the affected object or world chunk.
-
-## World header
-
-After the container-level data, the LVZ points into world-level structures.
-
-The world header is the root of the map data. It is expected to connect to:
+Row size:
 
 ```text
-world model lists
-world texture lists
-world material lists
-world geometry lists
-placement/object arrays
-slave WRLD headers
-triggered WRLD headers
-visibility data
-interior data
+48 bytes
 ```
 
-The exact layout is still less completely documented than MDL. However, based on how Leeds engine resources behave, the world header should be treated as a live engine object rather than a simple archive directory.
+2dfx records store world effects attached to map locations or objects.
 
-The header may contain counts, pointers, linked-list roots, or references to child structures. Some sections may point into arrays. Others may use linked cycles similar to the Clump/Atomic and Frame/Atomic cycles seen in MDL.
-
-## Model data
-
-LVZ can contain model data directly or contain references to model-like world structures.
-
-These are not necessarily stored as standalone `*.mdl` files. World models can be compacted into WRLD/LVZ-specific structures. The engine uses the same general rendering concepts as MDL, but the world version is optimized for fast loading and lower memory usage.
-
-World model data may include:
+Examples include:
 
 ```text
-bounding sphere
-bounding box
-material references
+lights
+coronas
+glows
+particles
+map effects
+```
+
+The complete 48-byte row layout is not documented here.
+
+## Interior table
+
+The interior table is referenced from:
+
+```text
+0x330  count
+0x334  table pointer
+```
+
+Row size:
+
+```text
+6 bytes
+```
+
+Row:
+
+```text
+0x00  1b  position in WRLD group
+0x01  1b  WRLD group number
+0x02  2b  undocumented
+0x04  2b  interior Slave WRLD number
+```
+
+This table links subordinate WRLD files to interior loading data.
+
+## Radar texture table
+
+LCS uses radar texture references in the Master WRLD.
+
+The table fields are:
+
+```text
+0x338  radar texture count
+0x33C  radar texture-start table pointer
+```
+
+Radar textures are stored in CHK resources and streamed from IMG.
+
+The radar texture count is tied to the subordinate world set.
+
+Triggered WRLDs do not carry normal radar texture entries.
+
+## Model resources
+
+LVZ model resources use Leeds world-model structures rather than embedded standalone `.mdl` files.
+
+A world model can contain:
+
+```text
+clump/frame/atomic-style structures
+material rows
 texture references
-tri-strip references
-render method references
-geometry flags
-vertex count
-tri-strip count
-scale and translation values
+geometry header
+tri-strip data
+bounding data
+scale values
+translation values
+render method data
 ```
 
-Compared with normal MDL files, world model data is often more compact and less friendly to edit manually.
+World models are packed for streamed rendering.
 
-## Texture data
-
-LVZ files can contain or reference textures used by the world.
-
-In the Stories games, textures are commonly stored in `*.chk` or `*.xtx` resources. World data may refer to textures by name, index, ID, or hash depending on platform and file type.
-
-For MDL, a texture list stores texture names and a texture count. For WRLD/LVZ, the material list can use compact texture IDs instead of full texture names.
-
-This means texture lookup usually works like this:
-
-```text
-material row -> texture ID/hash/index -> texture table or loaded texture dictionary
-```
-
-A parser should not assume that every world material has a readable texture name beside it.
+Loose MDL and WRLD/LVZ model data share high-level structures but use different material and geometry layouts.
 
 ## Material data
 
-LVZ/WRLD material rows are more compact than normal MDL material rows.
+WRLD/LVZ material rows are smaller than loose MDL material rows.
 
-The MDL material row stores a texture number and a relative jump to the beginning of the tri-strips. The world version stores the information in a more compact form so the engine can read map geometry quickly.
-
-Known WRLD material-list behavior:
-
-### PS2 WRLD material-list header
+A world material row contains:
 
 ```text
-2b   material count
-2b   material section size
+texture ID
+strip size or strip vertex count
+UV multipliers
+flags
+optional bounding box
 ```
 
-### PSP WRLD material-list header
+The exact row format depends on:
 
 ```text
-4b   material count
-4b   float, often 0 for LODs
+game
+platform
 ```
 
-### LCS PS2 material row
-
-The LCS PS2 row is 22 bytes.
-
-```text
-2b   texture ID
-2b   tri-strip size
-     high bit is used as a backface-culling flag
-2b   U multiplier, half float
-2b   V multiplier, half float
-2b   unknown, probably flags
-12b  bounding box, 6 signed shorts
-```
-
-The tri-strip size must be masked with `0x7FFF` to remove the backface-culling flag.
-
-```text
-strip_size = raw_strip_size & 0x7FFF
-backface_culling = (raw_strip_size & 0x8000) != 0
-```
-
-### VCS PS2 material row
-
-The VCS PS2 row is 24 bytes.
-
-```text
-4b   tri-strip size and culling flag
-2b   texture ID
-2b   U multiplier, half float
-2b   V multiplier, half float
-2b   unknown, probably flags
-12b  bounding box, 6 signed shorts
-```
-
-For VCS PS2, the stored tri-strip size is handled differently.
-
-```text
-vertex_count = raw_strip_size / 2, integer division
-backface_culling = (raw_strip_size % 2) != 0
-```
-
-### LCS PSP material row
-
-LCS PSP rows can be either 10 bytes or 24 bytes. The row length is determined by the float in the material-list header.
-
-If the float is 0, the row is usually the shorter 10-byte form. If the float is not 0, the row is usually the 24-byte form.
-
-```text
-2b   texture ID
-2b   vertex count, high bit may be culling flag
-2b   U multiplier, half float
-2b   V multiplier, half float
-2b   unknown flags
-2b   optional unknown flags
-12b  optional bounding box, 6 signed shorts
-```
-
-### VCS PSP material row
-
-VCS PSP normally uses the 24-byte row.
-
-```text
-2b   texture ID
-2b   vertex count, high bit may be culling flag
-2b   U multiplier, half float
-2b   V multiplier, half float
-2b   unknown flags
-2b   unknown flags
-12b  bounding box, 6 signed shorts
-```
+The material list appears directly before the compact strip data.
 
 ## Geometry data
 
-LVZ/WRLD geometry is usually stored as tri-strips.
+WRLD/LVZ geometry is organized as triangle strips.
 
-A tri-strip is a connected sequence of vertices used to draw multiple triangles efficiently. The Stories engine relies heavily on tri-strips for world rendering.
+The first strip begins directly after the material list.
 
-In world geometry, the material row usually gives the size or vertex count of the tri-strip. The first tri-strip starts immediately after the material list. Each following tri-strip starts after the previous one.
+Each material record supplies the strip size or vertex count.
 
-A known WRLD vertex row is 10 bytes:
+One documented compact world vertex row is:
 
 ```text
-2b   UV
-2b   vertex color / prelight
-2b   X coordinate
-2b   Y coordinate
-2b   Z coordinate
+size: 10 bytes
+
+0x00  2b  UV
+0x02  2b  prelight/color
+0x04  2b  X
+0x06  2b  Y
+0x08  2b  Z
 ```
 
-Coordinates are stored as signed integer values and decoded using the scale values belonging to the model or geometry header.
+Coordinates are signed 16-bit values.
 
-A typical coordinate decode is:
+Coordinate decoding:
 
 ```text
-coord = signed_value / 32768.0 * scale + translation
+coord = signed_short / 32768.0 * scale
 ```
 
-The bounding boxes stored in material rows use the same general coordinate decoding idea.
-
-UV values and prelight values are compact. They should be decoded according to the game and platform. For Stories world data, UV values are commonly packed into small integer fields rather than stored as full floats.
-
-## Object placement data
-
-LVZ is expected to contain object placement data or references to object placement data.
-
-This is one of the major differences between a world file and a plain model file. An MDL describes one model or a group of related model parts. An LVZ describes a world area and therefore has to describe where things exist in the map.
-
-Placement data may include:
+Where a translation term exists in the parent geometry/model data:
 
 ```text
-model ID or model reference
-position
+coord = signed_short / 32768.0 * scale + translate
+```
+
+### Triangle strips
+
+Triangle-strip reconstruction alternates winding:
+
+```text
+triangle 0: v0, v1, v2
+triangle 1: v2, v1, v3
+triangle 2: v2, v3, v4
+...
+```
+
+Degenerate triangles are discarded when converting strips to triangle lists.
+
+## Texture resources
+
+World materials normally use texture IDs rather than texture names.
+
+Texture lookup follows the world resource tables:
+
+```text
+material texture ID
+    -> WRLD/LVZ resource table
+    -> CHK/XTX texture resource
+```
+
+Relevant texture formats include:
+
+```text
+.chk
+.xtx
+```
+
+Radar CHK files use the same Leeds relocation model as WRLD.
+
+## Placement data
+
+Placement data is stored in subordinate WRLDs and linked through Master WRLD group data.
+
+One documented placement/scaling record is 80 bytes:
+
+```text
+0x00  2b   IPL/object ID
+0x02  2b   resource ID
+0x04  8b   local bounding sphere
+0x0C  4b   alignment / undocumented
+0x10  64b  matrix4x4
+```
+
+Object ID:
+
+```text
+object_id = raw_id & 0x7FFF
+```
+
+The high bit carries an additional flag.
+
+The bounding sphere uses four half floats:
+
+```text
+X
+Y
+Z
+radius
+```
+
+The matrix contains:
+
+```text
+orientation
 rotation
-scale or draw distance data
-interior ID
-visibility/streaming flags
-LOD relationship
-sector or area information
+scale
+position
 ```
 
-The exact layout can differ between LCS, VCS, PSP, and PS2.
+## Local and global coordinates
 
-Conceptually, this is similar to the role played by IDE/IPL in the older GTA III-era RenderWare games, but LVZ/WRLD is not just a text IPL replacement. It stores binary engine structures and render-ready world data.
+Subordinate WRLD transforms are local to the world group.
 
-## Interior and visibility data
-
-The master world file can contain interior and visibility information.
-
-This can include:
+Final transform:
 
 ```text
-interior IDs
-area or room identifiers
-visibility links
-triggered world references
-streaming sectors
-cull-style data
-world state flags
+world_matrix = master_group_matrix * local_matrix
 ```
 
-The engine uses this information to decide which pieces of the world should be active and visible.
-
-Triggered WRLDs are especially important here. They allow the game to load optional pieces only when a trigger, mission, interior, or visibility condition requires them.
-
-## Platform differences
-
-LVZ/WRLD data is platform-specific.
-
-The same general format family exists on PSP and PS2, but the internal render data is not always identical.
-
-Known differences include:
+For translation-only groups:
 
 ```text
-material row size
-geometry row layout
-texture reference style
-alignment
-render packet data
-PS2 VIF/GIF-style data
-PSP compact vertex-array data
+world_position = group_offset + local_position
 ```
 
-This is the same general problem seen with MDL. The format name is shared, but the actual render data is tied to the platform.
+Rotation and scale require full matrix multiplication.
 
-A parser should detect at least:
+## Platform-specific material rows
+
+### LCS PS2
+
+Row size:
 
 ```text
-game: LCS or VCS
-platform: PSP or PS2
-world type: master, slave, or triggered
+22 bytes
 ```
 
-Without those distinctions, the same byte sequence can be interpreted incorrectly.
+Layout:
 
-## LVZ compared with DTZ
+```text
+0x00  2b  texture ID
+0x02  2b  strip size/count + culling bit
+0x04  2b  U multiplier, f16
+0x06  2b  V multiplier, f16
+0x08  2b  flags / undocumented
+0x0A  12b bounding box, s16[6]
+```
 
-LVZ and DTZ both use Leeds engine container ideas, but they serve different purposes.
+Strip decode:
+
+```text
+strip_size = raw_value & 0x7FFF
+backface_culling = (raw_value & 0x8000) != 0
+```
+
+### VCS PS2
+
+Row size:
+
+```text
+24 bytes
+```
+
+Layout:
+
+```text
+0x00  4b  packed strip value
+0x04  2b  texture ID
+0x06  2b  U multiplier, f16
+0x08  2b  V multiplier, f16
+0x0A  2b  flags / undocumented
+0x0C  12b bounding box, s16[6]
+```
+
+Strip decode:
+
+```text
+vertex_count = raw_value // 2
+backface_culling = (raw_value & 1) != 0
+```
+
+### LCS PSP
+
+Row size:
+
+```text
+10 or 24 bytes
+```
+
+The PSP material-list header controls which form is present.
+
+Compact row:
+
+```text
+0x00  2b  texture ID
+0x02  2b  vertex count + culling bit
+0x04  2b  U multiplier, f16
+0x06  2b  V multiplier, f16
+0x08  2b  flags / undocumented
+```
+
+Expanded row:
+
+```text
+0x00  2b  texture ID
+0x02  2b  vertex count + culling bit
+0x04  2b  U multiplier, f16
+0x06  2b  V multiplier, f16
+0x08  2b  flags / undocumented
+0x0A  2b  flags / undocumented
+0x0C  12b bounding box, s16[6]
+```
+
+### VCS PSP
+
+Row size:
+
+```text
+24 bytes
+```
+
+Layout:
+
+```text
+0x00  2b  texture ID
+0x02  2b  vertex count + culling bit
+0x04  2b  U multiplier, f16
+0x06  2b  V multiplier, f16
+0x08  2b  flags / undocumented
+0x0A  2b  flags / undocumented
+0x0C  12b bounding box, s16[6]
+```
+
+## UV decoding
+
+World UV data is packed more tightly than loose MDL UV data.
+
+Stories world geometry uses:
+
+```text
+UV / 255.0
+```
+
+before applying the material multiplier.
+
+Loose MDL commonly uses:
+
+```text
+UV / 128.0
+```
+
+Final world UV:
+
+```text
+U = decoded_U * material_U_multiplier
+V = decoded_V * material_V_multiplier
+```
+
+## Prelight
+
+Stories world prelight uses compact 16-bit color data.
+
+The common Stories PS2 form is RGBA 5551:
+
+```text
+R 5 bits
+G 5 bits
+B 5 bits
+A 1 bit
+```
+
+## LVZ and WRLD
+
+LVZ and WRLD are the same world-resource family with different roles.
+
+```text
+LVZ
+    Master WRLD
+    shared resources
+    world groups
+    subordinate references
+    interiors
+    timeobjects
+    2dfx
+    radar references
+
+WRLD
+    subordinate world section
+    local resources
+    placement data
+    local transforms
+    linked Triggered WRLDs
+```
+
+A subordinate WRLD depends on the Master WRLD for global placement and shared resource lookup.
+
+## LVZ and DTZ
+
+LVZ and DTZ both use Leeds relocated resource structures but contain different classes of data.
 
 ### LVZ
 
 ```text
-world/map rendering container
-master WRLD data
-models/textures/materials/geometry/placements
-slave and triggered world references
-streaming and visibility behavior
+world streaming
+world groups
+models
+textures
+materials
+geometry
+placements
+interiors
+timeobjects
+2dfx
+subordinate WRLD references
 ```
 
 ### DTZ
 
 ```text
-game data container
-binary IDE-style data
-model metadata
-handling, weapon, ped, carcols, timecyc, waterpro, and other data depending on game
-embedded or referenced resource tables
+game data
+IDE-style model metadata
+handling data
+weapon data
+ped data
+carcols data
+timecyc data
+water data
+resource mapping
+embedded runtime data
 ```
 
-DTZ tells the game about many kinds of data. LVZ is specifically about world/map content.
+LVZ is world data.
 
-## LVZ compared with IMG/DIR
+DTZ is game-data and metadata storage.
 
-LVZ should not be confused with IMG/DIR.
+## LVZ and IMG/DIR
 
-IMG/DIR stores loose file resources by sector. LVZ stores world engine structures.
+IMG stores resource sectors.
 
-In LCS and VCS, the game can depend on embedded or companion mapping data from DTZ/LVZ-style resources instead of only a normal external DIR file. This is why editing an IMG or DIR alone may not be enough when the game still expects old sector or resource information elsewhere.
+DIR stores archive names and sector locations.
 
-A rough comparison:
+LVZ stores the world structure that references streamed resources.
 
 ```text
-IMG      raw resource storage
-DIR      file name, start sector, sector count
-DTZ      game metadata and resource mapping/data
-LVZ      master world/map structure
-WRLD     slave or triggered world structure
+IMG   raw archived resources
+DIR   filename + start sector + sector count
+DTZ   game metadata/resource mapping
+LVZ   Master WRLD
+WRLD  subordinate world section
 ```
 
-## Known related files
+Changing an IMG entry does not change the world relationships stored in LVZ/WRLD.
 
-Related Leeds engine formats include:
+## Related formats
 
 ```text
 .anim   animation data
-.at3    ATRAC3/ATRAC3Plus audio
+.at3    ATRAC audio
 .cam    camera data
 .chk    texture container
-.col2   collision data
+.col2   collision
 .cut    cutscene data
-.dtz    game data container
-.ifp    animation package, depending on game/context
+.dtz    game-data container
+.gxt    text database
+.ifp    animation package
 .img    resource archive
-.dir    resource directory
-.lvz    master world file
-.mdl    model file
-.raw    audio archive/data
+.dir    resource archive directory
+.lvz    Master WRLD
+.mdl    model data
+.pss    video
+.raw    audio data
+.scm    script
 .sdt    audio directory/data
+.vb     audio data
+.wrld   subordinate world data
 .xtx    texture data
-.wrld   world file
 ```
 
-## Research notes
+## Undocumented fields
 
-LVZ is still less completely documented than MDL. The safest current description is:
+The following fields remain unidentified or incomplete:
 
 ```text
-LVZ is the master WRLD file used by GTA Stories.
-It stores world/map data as relocated Leeds engine structures.
-It contains or references models, textures, materials, geometry, placement data, interiors, and related WRLD headers.
-It is platform-specific and should be parsed differently for LCS/VCS and PSP/PS2.
+complete Master WRLD header between 0x24 and 0x31F
+complete world-group row layout
+complete subordinate WRLD reference row layout
+complete Triggered WRLD metadata
+complete AREA WRLD metadata in VCS
+2dfx 48-byte row layout
+interior row field at +0x02
+LCS PS2 material field at +0x08
+VCS PS2 material field at +0x0A
+LCS PSP material fields at +0x08 and +0x0A
+VCS PSP material fields at +0x08 and +0x0A
+complete PSP compact geometry variants
+complete PS2 world render packet variants
 ```
-
-The most important thing to avoid is treating LVZ as either a normal archive or a normal RenderWare DFF/BSP. It is neither. It is a dumped Leeds engine world object with pointer relocation, method tables, compact world materials, tri-strip geometry, and world streaming data.
