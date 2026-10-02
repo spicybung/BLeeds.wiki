@@ -2,7 +2,7 @@
 
 **MDL** is an internal Rockstar Leeds model format used by **Grand Theft Auto: Liberty City Stories**, **Grand Theft Auto: Vice City Stories**, **Grand Theft Auto: Chinatown Wars**, and **Manhunt 2**. It is a relocated runtime-style model object containing clumps, frames, atomics, materials, texture references, geometry streams, and optional skeleton/skinning data. Static objects, vehicles, peds, and cutscene models use the same core object types but differ in class headers, frame usage, material data, and geometry payloads.
 
-The name should not be confused with loosely related MDL formats used by Quake, GoldSrc, Source, or other games. Rockstar Leeds MDL is its own binary object format. It borrows some broad ideas from RenderWare-style scene organization, such as clumps, frames, atomics, materials, geometry, and skinned hierarchies, but the on-disk layout is platform-specific and is not the same as a normal RenderWare DFF.
+The format should not be confused with loosely related MDL formats used by Quake, GoldSrc, Source, or other games. Rockstar Leeds MDL is its own binary object format. It borrows some broad ideas from RenderWare-style scene organization, such as clumps, frames, atomics, materials, geometry, and skinned hierarchies, but the on-disk layout is platform-specific and is not the same as a normal RenderWare DFF.
 
 MDL is tightly bound to the target platform. PSP, PS2, PC, and Wii versions are not interchangeable. Even when two platforms describe the same model, the geometry packing, material rows, vertex payloads, pointers, and animation-related data differs.
 
