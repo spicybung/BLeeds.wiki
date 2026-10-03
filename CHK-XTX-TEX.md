@@ -5,6 +5,7 @@
 ```text
 Grand Theft Auto: Liberty City Stories
 Grand Theft Auto: Vice City Stories
+Grand Theft Auto: Chinatown Wars
 Manhunt 2
 ```
 
