@@ -1,1230 +1,1279 @@
-<html>
-<body>
-<!--StartFragment--><h1>MDL</h1><p><strong>MDL</strong> is a Rockstar Leeds-family model format used in <strong>Grand Theft Auto: Liberty City Stories (LCS)</strong>, <strong>Grand Theft Auto: Vice City Stories (VCS)</strong>, and related model systems found in <strong>Grand Theft Auto: Chinatown Wars (CTW)</strong> and <strong>Manhunt 2 (MH2)</strong>. The name covers <strong>several related but binary-incompatible layouts</strong> rather than one universal file specification.</p><p>The best-documented Stories variants are relocatable, compacted runtime objects. They contain pointers and linked structures for frames, atomics, clumps, textures, geometry and—in skinned models—bone data. Unlike a conventional model file containing only a list of meshes, a Stories MDL is close to the scene objects used by the Leeds renderer.</p><p><strong>Do not identify a model solely by its <code dir="ltr">.mdl</code> extension.</strong> LCS/VCS on PS2 and PSP, MH2 on PC, and MH2's console <code dir="ltr">.dff</code> files need different readers. WRLD/LVZ geometry is documented here because it shares Leeds concepts and some decoding rules; <strong>a WRLD record is not a standard MDL material or geometry record</strong>.</p><p>The name is unrelated to Quake, GoldSrc, Source, or other formats also called MDL. The Leeds scene graph is RenderWare-derived, but its platform geometry and relocated binary records differ from an ordinary RenderWare DFF. This page uses the familiar names <em>clump</em>, <em>frame</em>, and <em>atomic</em> alongside their related <code dir="ltr">Rsl</code> terminology.</p><blockquote><p><strong>Research note:</strong> Exact layouts are specified below where they are available. Unknown fields, uncertain pointer bases, console variations, and suspected semantics are explicitly distinguished from documented observations. No unknown byte should be rewritten merely because an importer does not use it.</p></blockquote><h2>Contents</h2><ol start="1"><li><a href="#scope-terminology-and-research-status"><span><span>Scope, terminology and research status</span></span></a></li><li><a href="#platform-and-game-coverage"><span><span>Platform and game coverage</span></span></a></li><li><a href="#binary-layout-conventions"><span><span>Binary layout conventions</span></span></a></li><li><a href="#identification-and-structure-size-reference"><span><span>Identification and structure-size reference</span></span></a></li><li><a href="#binary-breakdown"><span><span>Binary breakdown</span></span></a></li><li><a href="#per-game-notes"><span><span>Per-game notes</span></span></a></li><li><a href="#general-information"><span><span>General information</span></span></a></li><li><a href="#high-level-structure"><span><span>High-level structure</span></span></a></li><li><a href="#object-relationships-and-linked-lists"><span><span>Object relationships and linked lists</span></span></a></li><li><a href="#dump-container-header"><span><span>Dump-container header</span></span></a></li><li><a href="#pointer-relocation-and-method-tables"><span><span>Pointer relocation and method tables</span></span></a></li><li><a href="#relocation-reading-validating-rebuilding"><span><span>Relocation: reading, validating, rebuilding</span></span></a></li><li><a href="#model-class-headers"><span><span>Model-class headers</span></span></a></li><li><a href="#clump-structure"><span><span>Clump structure</span></span></a></li><li><a href="#frame-structure"><span><span>Frame structure</span></span></a></li><li><a href="#atomic-structure"><span><span>Atomic structure</span></span></a></li><li><a href="#texture-list-structure"><span><span>Texture list structure</span></span></a></li><li><a href="#geometry-header"><span><span>Geometry header</span></span></a></li><li><a href="#material-list"><span><span>Material list</span></span></a></li><li><a href="#geometry-layout"><span><span>Geometry layout</span></span></a></li><li><a href="#triangle-strips-winding-and-degenerates"><span><span>Triangle strips, winding and degenerates</span></span></a></li><li><a href="#skinning-and-animation-related-data"><span><span>Skinning and animation-related data</span></span></a></li><li><a href="#coordinate-and-matrix-notes"><span><span>Coordinate and matrix notes</span></span></a></li><li><a href="#manhunt-2-mdl-version"><span><span>Manhunt 2 MDL version</span></span></a></li><li><a href="#recommended-importer-workflow"><span><span>Recommended importer workflow</span></span></a></li><li><a href="#rebuilding-and-exporting-mdl"><span><span>Rebuilding and exporting MDL</span></span></a></li><li><a href="#validation-and-troubleshooting"><span><span>Validation and troubleshooting</span></span></a></li><li><a href="#header-inspection-example-python"><span><span>Header-inspection example (Python)</span></span></a></li><li><a href="#related-leeds-formats"><span><span>Related Leeds formats</span></span></a></li><li><a href="#undocumented-fields"><span><span>Undocumented fields</span></span></a></li><li><a href="#sources-research-history-and-further-reading"><span><span>Sources, research history and further reading</span></span></a></li></ol><h2>Scope, terminology and research status</h2><p>This page is a <strong>binary-format reference</strong> intended for hex inspection, extraction, import/export tools, and verification against original game assets. It covers the known Stories <code dir="ltr">ldm</code> dump container and object structures, selected compact world geometry, and the PC Manhunt 2 indexed model records. It does <strong>not</strong> claim a complete specification for CTW, MH2 Wii, every PSP model class, or every renderer method.</p><h3>Status labels</h3><div><div><div>
-Label | Meaning
--- | --
-Documented | Field location or representation appears in the supplied research and/or existing importer code.
-Cross-checked | Supported by original importer code or another published technical reference, where cited. Binary-sample validation may still be pending.
-Inferred | Follows from related fields, byte arithmetic, or generic data-structure behavior; still requires a model sample to verify.
-Unknown | Preserve the original value or bytes when modifying a file.
-
-</div></div></div><h3>How to contribute a verified field</h3><p>For a new structure or a correction, provide <strong>game, platform, model class, byte offset, field width, endian, a raw hex sample, the decoded value, and a repeatable validation test</strong>. For an inferred field, explain the alternative interpretations and why the proposed one fits the sample. A patch that works on one ped or one vehicle is useful evidence, but should not be promoted to a universal format rule until tested more broadly.</p><h2>Sources, research history and further reading</h2><p>This article consolidates the previous BLeeds MDL wiki notes and extends them with cross-checks and explicit cautions about incomplete or internally inconsistent layouts. Specific technical references:</p><ul><li><a href="https://github.com/spicybung/BLeeds/wiki/MDL"><span><span>BLeeds MDL wiki</span></span></a> — original Leeds MDL documentation; this revision preserves its primary offsets and scope while reorganising and correcting selected sections.</li><li><a href="https://github.com/spicybung/MDL_importer"><span><span>AK-73 / Alex's PS2 Stories MDL importer (source)</span></span></a> — early LCS/VCS PS2 importer; includes section markers, frame traversal, strip parsing, bone-ID arrays and the historical packed-weight decoder.</li><li><a href="https://libertycity.net/files/gta-liberty-city-stories/48613-mdl-importer-for-3ds-max.html"><span><span>AK-73's original importer release</span></span></a> — historical description of supported PS2 importing and its limitations.</li><li><a href="https://www.grandtheftwiki.com/Leeds_Engine"><span><span>Grand Theft Wiki — Leeds Engine</span></span></a> — RenderWare-to-Rsl object relationships and the Stories relocated-file design.</li><li><a href="https://sor3nt.github.io/MH2_MDL_Format_Documentation.html"><span><span>Manhunt 2 MDL Format — technical specification</span></span></a> — MH2 PC entry index, bone records, material/geometry headers and known vertex-format IDs. <strong>Note:</strong> its nominal vertex-size table and some field-offset tables disagree; this page does not hide that discrepancy.</li><li><a href="https://manhuntgame.fandom.com/wiki/MDL"><span><span>Manhunt Wiki — MDL</span></span></a> — PC MH2 model-file locations, examples and tool references.</li><li><a href="https://libertycity.net/files/gta-vice-city-stories/227199-mdl-viewer-0.2.3-public.html"><span><span>MDL Viewer 0.2.3 (PSP Stories)</span></span></a> — additional evidence of practical PSP VCS simple-object viewing and stated limitations for other model classes.</li></ul><p><strong>Research credit:</strong> J-Fox (early PSP work), AK-73/Alex (PS2 importer and format research), and the GTA Stories, Manhunt and broader modding communities who have preserved format information and tools. Attribution to research does not imply endorsement of unverified byte interpretations.</p><!--EndFragment-->
-</body>
-</html>MDL
-MDL is a Rockstar Leeds-family model format used in Grand Theft Auto: Liberty City Stories (LCS), Grand Theft Auto: Vice City Stories (VCS), and related model systems found in Grand Theft Auto: Chinatown Wars (CTW) and Manhunt 2 (MH2). The name covers several related but binary-incompatible layouts rather than one universal file specification.
-
-The best-documented Stories variants are relocatable, compacted runtime objects. They contain pointers and linked structures for frames, atomics, clumps, textures, geometry and—in skinned models—bone data. Unlike a conventional model file containing only a list of meshes, a Stories MDL is close to the scene objects used by the Leeds renderer.
-
-Do not identify a model solely by its .mdl extension. LCS/VCS on PS2 and PSP, MH2 on PC, and MH2's console .dff files need different readers. WRLD/LVZ geometry is documented here because it shares Leeds concepts and some decoding rules; a WRLD record is not a standard MDL material or geometry record.
-
-The name is unrelated to Quake, GoldSrc, Source, or other formats also called MDL. The Leeds scene graph is RenderWare-derived, but its platform geometry and relocated binary records differ from an ordinary RenderWare DFF. This page uses the familiar names clump, frame, and atomic alongside their related Rsl terminology.
-Research note: Exact layouts are specified below where they are available. Unknown fields, uncertain pointer bases, console variations, and suspected semantics are explicitly distinguished from documented observations. No unknown byte should be rewritten merely because an importer does not use it.
-
-Contents
-1. [Scope, terminology and research status](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#scope-terminology-and-research-status)
-2. [Platform and game coverage](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#platform-and-game-coverage)
-3. [Binary layout conventions](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#binary-layout-conventions)
-4. [Identification and structure-size reference](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#identification-and-structure-size-reference)
-5. [Binary breakdown](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#binary-breakdown)
-6. [Per-game notes](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#per-game-notes)
-7. [General information](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#general-information)
-8. [High-level structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#high-level-structure)
-9. [Object relationships and linked lists](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#object-relationships-and-linked-lists)
-10. [Dump-container header](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#dump-container-header)
-11. [Pointer relocation and method tables](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#pointer-relocation-and-method-tables)
-12. [Relocation: reading, validating, rebuilding](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#relocation-reading-validating-rebuilding)
-13. [Model-class headers](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#model-class-headers)
-14. [Clump structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#clump-structure)
-15. [Frame structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#frame-structure)
-16. [Atomic structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#atomic-structure)
-17. [Texture list structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#texture-list-structure)
-18. [Geometry header](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#geometry-header)
-19. [Material list](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#material-list)
-20. [Geometry layout](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#geometry-layout)
-21. [Triangle strips, winding and degenerates](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#triangle-strips-winding-and-degenerates)
-22. [Skinning and animation-related data](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#skinning-and-animation-related-data)
-23. [Coordinate and matrix notes](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#coordinate-and-matrix-notes)
-24. [Manhunt 2 MDL version](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#manhunt-2-mdl-version)
-25. [Recommended importer workflow](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#recommended-importer-workflow)
-26. [Rebuilding and exporting MDL](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#rebuilding-and-exporting-mdl)
-27. [Validation and troubleshooting](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#validation-and-troubleshooting)
-28. [Header-inspection example (Python)](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#header-inspection-example-python)
-29. [Related Leeds formats](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#related-leeds-formats)
-30. [Undocumented fields](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#undocumented-fields)
-31. [Sources, research history and further reading](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#sources-research-history-and-further-reading)
-Scope, terminology and research status
-This page is a binary-format reference intended for hex inspection, extraction, import/export tools, and verification against original game assets. It covers the known Stories ldm dump container and object structures, selected compact world geometry, and the PC Manhunt 2 indexed model records. It does not claim a complete specification for CTW, MH2 Wii, every PSP model class, or every renderer method.
-Status labels
-Label	Meaning
-Documented	Field location or representation appears in the supplied research and/or existing importer code.
-Cross-checked	Supported by original importer code or another published technical reference, where cited. Binary-sample validation may still be pending.
-Inferred	Follows from related fields, byte arithmetic, or generic data-structure behavior; still requires a model sample to verify.
-Unknown	Preserve the original value or bytes when modifying a file.
-
-
-All offsets in a structure table refer to the beginning of that structure unless a different origin is stated. A field called a pointer may be a file-local address before relocation and a runtime address afterward. A field called a jump or offset may have a different origin. Do not silently substitute one for the other.
-Rsl and RenderWare names
-The Stories engine uses Rsl-prefixed data types analogous to parts of RenderWare. The mapping below is useful when comparing reverse-engineering notes and code; it does not imply binary compatibility.
-Familiar term	Leeds / Rsl term	Purpose
-RwFrame	RslNode	Transform and hierarchy node
-RpAtomic	RslElement	Renderable geometry attachment
-RpClump	RslElementGroup	Group of frames and atomics
-RwTexDictionary	RslTexList	Texture lookup/list
-RpHAnim	RslTAnim	Animated hierarchy/tree
-
-
-A full explanation of this relationship is available in [Grand Theft Wiki's Leeds Engine article](https://www.grandtheftwiki.com/Leeds_Engine).
-File-family boundaries
-Three separate layers are repeatedly called “MDL data” in tooling:
-1. The outer file/container (dump header, relocations, method-table metadata, entry indices).
-2. The engine objects (model class, clump, frames, atomics, texture list, geometry objects and material objects).
-3. The geometry payload (tri-strip descriptors, PS2 VIF-like blocks, PSP arrays, or MH2 PC vertex/index buffers).
-Distinguish these layers before applying any offset from the tables below. For example, a 0x20-byte tri-strip material descriptor and a separate engine material object are not interchangeable.
-Platform and game coverage
-The Leeds model family is not one single byte-for-byte format. The same object concepts recur across games, but the surrounding container, frame layout, material rows, geometry payloads, texture references, and animation/skinning data vary by game and platform.
-Game	Platform	Model/container forms covered here	Main differences
-Grand Theft Auto: Liberty City Stories	PSP	MDL, WRLD/LVZ-related model data	PSP geometry arrays, compact material rows, PSP-specific frame layout
-Grand Theft Auto: Liberty City Stories	PS2	MDL, WRLD/LVZ-related model data	PS2 VIF-like tri-strip blocks, LCS-specific frame field positions, 22-byte WRLD material rows
-Grand Theft Auto: Liberty City Stories	Android/iOS	Runtime-converted Leeds geometry	Mobile releases retain Leeds-derived data but convert console-oriented geometry for the mobile renderer at runtime; do not treat mobile assets as raw PSP/PS2 MDL files
-Grand Theft Auto: Vice City Stories	PSP	MDL, WRLD/LVZ-related model data	PSP geometry arrays, VCS frame layout, 24-byte WRLD rows
-Grand Theft Auto: Vice City Stories	PS2	MDL, WRLD/LVZ-related model data	PS2 VIF-like tri-strip blocks, VCS vehicle header and frame layout, 24-byte WRLD material rows
-Grand Theft Auto: Chinatown Wars	PSP	Leeds-derived MDL/WBL model data	Uses Leeds-derived object and world formats; platform-specific structures must be parsed separately from Stories
-Grand Theft Auto: Chinatown Wars	Nintendo DS	Leeds-derived model/world data	DS data is not layout-compatible with PSP Stories MDL; WBL/world and model data use DS-specific storage
-Manhunt 2	PS2	Leeds-derived model data stored with .DFF extension	Leeds object model with PS2-specific geometry; not a normal RenderWare DFF
-Manhunt 2	PSP	Leeds-derived model data stored with .DFF extension	Leeds object model with PSP-specific geometry; not a normal RenderWare DFF
-Manhunt 2	PC	MDL-style Leeds model data	Explicit indexed geometry, per-vertex packed attributes, PC-specific header and material records
-Manhunt 2	Wii	Leeds-derived model data	Wii-specific geometry and platform packing; do not reuse PC/PS2/PSP vertex readers
-
-
-The extension alone is not enough to identify the binary layout. Game and platform must be known before parsing geometry.
-Binary layout conventions
-Unless a section states otherwise, offsets are relative to the start of the structure being described.
-1b   = 1 byte
-2b   = 2 bytes
-4b   = 4 bytes
-8b   = 8 bytes
-12b  = 12 bytes
-16b  = 16 bytes
-Xb   = variable-size field
-
-u8   = unsigned 8-bit integer
-s8   = signed 8-bit integer
-u16  = unsigned 16-bit integer
-s16  = signed 16-bit integer
-u32  = unsigned 32-bit integer
-s32  = signed 32-bit integer
-f16  = IEEE-754 half-precision float
-f32  = IEEE-754 single-precision float
-ptr  = 32-bit local/relocated pointer value
-Stories and the documented Manhunt 2 PC structures use little-endian multi-byte values. Stories MDL files are relocatable dumps: pointer-bearing fields are listed in the relocation table and fixed by the loader after the dump is placed in memory.
-
-An offset written as 0x14 is hexadecimal; a size such as 20 bytes is decimal unless prefixed with 0x. On disk, the 32-bit value 0x6C018000 is represented by the four bytes 00 80 01 6C in little-endian order. The raw bytes 6C 01 80 00 are not the same word.
-Term	Meaning in this page
-File offset	Absolute byte position from the beginning of the extracted file.
-Relative offset	Byte displacement from an explicitly stated structure, table or payload base.
-Pointer site	Location of a 32-bit pointer field, which can be listed in a relocation table.
-Pointer target	Location that a resolved pointer references.
-List link	Address of a next/previous link embedded within an object; may not point to the object's first byte.
-Vertex index	Entry in a vertex array; not a byte offset or a bone ID.
-Bone ID / skin index	Distinct possible identifiers: the frame's animation ID need not equal its position in a palette.
-
-
-Identification and structure-size reference
-Known structure sizes
-The following sizes apply to the specific variants identified in the right column. They are not universal for the whole Leeds family.
-Structure	Size	Notes
-Stories MDL dump header	0x20 (32 bytes)	File-level header
-Stories clump	0x10 (16 bytes)	Including linked-list head
-Stories atomic	0x34 (52 bytes)	Two embedded doubly-linked-list nodes
-LCS PS2 frame	0xAC (172 bytes)	Last documented field at 0xA8
-LCS PSP / VCS PSP / VCS PS2 frame	0xB0 (176 bytes)	Last documented field at 0xAC
-Stories texture-list header	0x20 (32 bytes)	Includes inverse-matrix pointer
-Stories geometry payload header	0x40 (64 bytes)	Scale, translation, bounds, counts
-Standard Stories MDL strip-material descriptor	0x20 (32 bytes)	Last two-byte field starts at 0x1E
-LCS PS2 WRLD material row	22 bytes	Compact world descriptor
-VCS PS2 / VCS PSP WRLD material row	24 bytes	Compact world descriptor
-LCS PSP WRLD material row	10 or 24 bytes	Depends on material-list header
-MH2 PC per-object geometry header	0xB4 (180 bytes)	Not the same as a Stories header
-MH2 PC material range descriptor	0x2C (44 bytes)	Index ranges and bounding box
-
-
-Corrected size: Older copies of this wiki describe the normal Stories MDL strip-material descriptor as 28 bytes, but their own field table ends at 0x1F; it is 32 bytes, not 28. Using 28 would desynchronise every descriptor following the first.
-Legacy Stories section identifiers
-Values used by the preserved [AK-73 MDL importer source](https://github.com/spicybung/MDL_importer) when recognising sections:
-Object	LCS	VCS
-Clump	0x00000002	0x0000AA02
-Atomic (observed variants)	0x01050001, 0x01000001	0x0004AA01
-
-
-These are recognition values, not a complete registry of possible section codes. Do not hard-fail on a previously unseen value without checking the game, version, and surrounding pointers.
-Selecting a reader
-1. Record game and platform from the archive/source the file came from; do not infer platform only from extension.
-2. Check the raw signature and outer container. The Stories format described below reports ldm; MH2 PC has its own outer file header, documented separately.
-3. Find the model class (simple, vehicle, ped, cutscene) from the surrounding resource metadata where available.
-4. Select the matching frame layout and geometry decoder.
-5. Only then follow materials, strips, bones, and texture references.
-A plausible section ID or valid pointer by itself is not enough to establish the file variant.
-Binary breakdown
-Stories MDL dump
-|
-+-- 0x00  Dump header                          0x20 bytes
-|   +-- 0x00  signature
-|   +-- 0x04  zero/reserved
-|   +-- 0x08  dump size
-|   +-- 0x0C  contained data size
-|   +-- 0x10  relocation-table pointer
-|   +-- 0x14  relocation entry count
-|   +-- 0x18  methods-table pointer
-|   +-- 0x1C  method counts
-|
-+-- relocation table                           variable
-+-- methods table                              variable
-+-- model-class header                         class dependent
-|   +-- simple object
-|   +-- vehicle
-|   +-- ped
-|   +-- cutscene ped/object
-|
-+-- clump                                      0x10 bytes
-|   +-- root frame pointer
-|   +-- clump/atomic linked-list anchors
-|
-+-- frame                                      platform dependent
-|   +-- parent pointer
-|   +-- frame/atomic linked-list anchors
-|   +-- local matrix                           0x40 bytes
-|   +-- global matrix                          0x40 bytes
-|   +-- child/sibling/root pointers
-|   +-- bone fields
-|   +-- name pointer
-|   +-- vehicle information-node ID
-|
-+-- atomic                                     0x34 bytes
-|   +-- parent frame pointer
-|   +-- frame-list links
-|   +-- geometry pointer
-|   +-- clump pointer
-|   +-- clump-list links
-|   +-- rendering method
-|   +-- IDE / detachable-part fields
-|   +-- bone-parameter pointer
-|
-+-- texture list                               0x20 bytes
-|   +-- string-list pointer
-|   +-- texture count
-|   +-- inverse-bone-matrix pointer
-|
-+-- geometry header                            0x40 bytes
-|   +-- bounding sphere
-|   +-- packed model-size/material-count
-|   +-- vertex flags
-|   +-- vertex count
-|   +-- first-strip offset
-|   +-- quantized bounding box
-|   +-- scale XYZ
-|   +-- translate XYZ
-|
-+-- material list                              row format varies
-+-- geometry payload                           platform dependent
-+-- optional collision
-+-- optional skeleton/skinning data
-Platform-specific geometry summary
-LCS/VCS PS2
-    material rows
-    -> 6C018000 strip marker
-    -> repeated vertex count
-    -> 40404020 technical block
-    -> VIF-like attribute blocks
-       79 = position
-       76 = UV
-       6F = Stories prelight
-       6A = normal
-       6C = skinning
-    -> 14000006 strip end
-
-LCS/VCS PSP
-    material rows
-    -> packed/array-based strip data
-    -> PSP-specific position/UV/color/normal payloads
-    -> no direct reuse of the PS2 VIF-block reader
-
-WRLD/LVZ
-    compact material row
-    -> strip vertex count/size from material metadata
-    -> tightly packed vertex rows
-    -> texture ID/hash rather than normal MDL texture-name reference
-
-Manhunt 2 PC
-    180-byte geometry header
-    -> 44-byte material rows
-    -> u16 triangle index table
-    -> interleaved vertex rows
-       position
-       skin weights + bone IDs
-       normal
-       BGRA color
-       UV1
-       optional UV2
-Per-game notes
-Liberty City Stories
-LCS PSP and PS2 share the same high-level Leeds object model but use different geometry layouts. Do not pass PSP geometry through the PS2 block parser.
-
-The LCS PS2 frame layout places the bone ID at 0x9C, bone-parameter pointer at 0xA0, frame-name pointer at 0xA4, and vehicle information-node ID at 0xA8.
-
-The LCS PSP layout uses the later frame arrangement shared with VCS: 0x9C alignment/reserved, bone ID at 0xA0, bone-parameter pointer at 0xA4, frame-name pointer at 0xA8, and vehicle information-node ID at 0xAC.
-
-LCS PS2 WRLD material rows are 22 bytes. LCS PSP WRLD rows are 10 or 24 bytes depending on the WRLD material-list header.
-Vice City Stories
-VCS PSP and PS2 use the later frame arrangement described above. VCS vehicle headers also differ from LCS: the primary recolor-material pointer array has 30 entries instead of 25.
-
-VCS PS2 WRLD material rows are 24 bytes. The first 32-bit value contains strip size/count information and its low bit carries the current strip's backface-culling state.
-
-VCS PSP WRLD rows are 24 bytes.
-Chinatown Wars
-Chinatown Wars uses Leeds-derived model and world data, including MDL/WBL-related structures, but it must not be parsed as LCS or VCS solely because names and high-level object concepts overlap.
-
-The PSP version and Nintendo DS version require separate platform handlers. Their world/model geometry storage is platform-specific. Shared names such as frames, materials, model records, or world blocks do not imply matching field offsets or vertex payloads.
-
-Where a Chinatown Wars field is not documented here, the parser should preserve the raw bytes and identify the game/platform rather than forcing a Stories structure over the data.
-Manhunt 2
-Manhunt 2 keeps the Leeds-style high-level object model but changes the model container and geometry storage by platform.
-
-The PS2 and PSP versions use the .DFF extension for model files, but those files are not ordinary RenderWare DFFs. They belong to the Leeds-derived model family.
-
-The PC version uses an indexed geometry layout with a 180-byte geometry header, 44-byte material rows, a 16-bit polygon-index table, and interleaved vertex records controlled by stride and vertex-parameter flags.
-
-The Wii version has its own platform geometry and packing. Do not reuse the PC, PS2, or PSP vertex reader for Wii files.
-General information
-Early PSP MDL research is credited to J-Fox, whose private viewer reportedly read model structures, geometry, UVs and texture data from *.chk files. The original viewer and a byte-level specification are not included with this article; treat functionality described here as historical research context.
-
-The PS2 version was researched by AK-73 (Alex), who released a 3ds Max/MaxScript importer for PS2 LCS/VCS MDL. Its preserved source documents several practical parsing decisions, including section identifiers, strip decoding, frame names, and packed skin values. The importer does not claim comprehensive PSP support.
-
-MDL is a compact engine object dump rather than a simple mesh container. It stores linked objects, relocated pointers, clumps, frames, atomics, materials, geometry streams, texture references, and, for characters, skeleton and skinning data.
-High-level structure
-A normal MDL file is built from these major parts:
-MDL dump-container header
-Pointer relocation table
-Method table
-Model-class header
-Clump / Frame / Atomic structures
-Texture list
-Geometry header
-Material list
-Geometry stream or geometry arrays
-Optional collision data
-Optional skinning and bone-related data
-Optional platform-specific sections
-The exact order depends on platform and model class, but the same object concepts repeat:
-Clump
-  Frame hierarchy
-  Atomic list
-    Atomic
-      Parent Frame
-      Geometry
-      Material list
-      Tri-strip data
-Static-object models contain one or more atomics and their geometry. For vehicles, the MDL also contains dummy frames, detachable parts, extra atomics, and material pointers for primary and secondary recoloring. For peds and cutscene models, the MDL contains frame/bone information, inverse bone matrices, and vertex skinning data.
-Object relationships and linked lists
-The clump/frame/atomic relationship is a graph, not one flat array. In typical Stories models:
-Model class header
-    |
-    +-- Clump --------------------------+
-    |      |                            |
-    |      +-- root Frame               +-- Atomic list
-    |               |                           |
-    |               +-- child Frame             +-- Atomic
-    |               |       |                        +-- parent Frame
-    |               |       +-- attached Atomics      +-- Geometry
-    |               +-- sibling Frame                      +-- materials
-    |                                                      +-- geometry payload
-    +-- texture / bone data (depending on model and class)
-A frame owns zero or more atomics. A clump owns its own list of atomics. The same atomic is linked into both lists through different pairs of fields. Following clump links when reconstructing frame attachments, or treating an interior list-link pointer as an object-header pointer, will produce wrong geometry associations.
-Embedded link offsets
-List	Head or sentinel	Next/previous fields inside an atomic	Recover atomic base from link pointer
-Frame → atomics	frame + 0x08	atomic + 0x08, atomic + 0x0C	link_address - 0x08
-Clump → atomics	clump + 0x08	atomic + 0x1C, atomic + 0x20	link_address - 0x1C
-
-
-The subtraction assumes the link pointer addresses the embedded next-link field, as described by the documented tables. Check both forward and backward links against a real file before changing them.
-List traversal
-For an empty list, its first and last links can point back to the list head. For a nonempty list:
-head = clump_address + 0x08
-link = read_pointer(head)
-seen = empty set
-
-while link != head:
-    reject link if outside the model or already visited
-    atomic_address = link - 0x1C
-    read and validate the atomic at atomic_address
-    link = read_pointer(atomic_address + 0x1C)
-This is conceptual post-relocation pseudocode. The exact operation for converting stored pointer values to a file address must be established from the dump's relocation convention first. Real code should additionally verify that next.prev and prev.next agree and stop on cycles/invalid pointers.
-Why source-object boundaries matter
-A material pointer may point to a material object, a strip descriptor may contain a texture-list index, and a WRLD row may store a texture ID/hash. All three can eventually select a texture, but they are not the same kind of reference. Keep these distinctions in import/export data structures.
-Dump-container header
-Stories MDL files begin with a dump-container header. The reported stored signature is ldm (a byte-level variant of the MDL identifier). Validate the actual four bytes against samples from the targeted game; do not compare a reversed integer spelling without accounting for endianness and casing.
-0x00  4b: signature "ldm"
-0x04  4b: zero
-0x08  4b: size of the MDL dump-container
-0x0C  4b: size of the data inside the MDL container
-0x10  4b: pointer to the pointer relocation table
-0x14  4b: number of pointers in the pointer relocation table
-0x18  4b: pointer to the methods table
-0x1C  2b: number of pointers in the first methods-table section
-0x1E  2b: number of pointers in the second methods-table section
-Many fields in the dump are local pointer values rather than ordinary standalone file offsets. The loader fixes those pointer fields through the relocation table after the dump is loaded.
-Pointer relocation and method tables
-The pointer relocation table stores the locations of pointer fields inside the file. When the game loads the MDL, these fields are adjusted from file-local pointer values into global memory addresses.
-
-The methods table is split into two sections:
-Section 1: virtual methods
-Section 2: rendering methods
-Virtual methods are mostly associated with DTZ data. Rendering methods are present in MDL and DTZ data and are connected to the rendering method field inside Atomic.
-
-The second methods-table section is especially relevant to atomics. Each atomic has a rendering method ID at offset 0x24. That value controls how the engine interprets and renders the atomic's geometry.
-Relocation: reading, validating, rebuilding
-Relocation is a list of pointer-field positions, not a list of every object and not necessarily a list of target offsets. Each listed site contains an address value that the loader fixes when the dump is placed in memory.
-Inspecting a relocation table
-A robust reader should record both the raw 32-bit pointer value and its resolved file offset (if resolvable). This allows unchanged portions of a model to be written back without destroying information.
-read dump header
-read relocation count and table location
-validate: table_bytes = relocation_count * entry_width
-for every relocation entry:
-    obtain pointer-field location using the file's verified relocation base
-    validate pointer-field location + 4 <= container boundary
-    read original pointer value
-    record (site, raw_value, resolved_target, pointer_base_rule)
-entry_width and pointer_base_rule must be confirmed from a known sample or matching reader. The known header gives counts and table pointers, but does not by itself prove the address-origin rule for all builds. In particular, do not automatically add 0x20 or the runtime load base to every number.
-Writing a relocated model
-When a geometry buffer, frame, or string moves, two things can change: the pointer value stored at each referencing site and the relocation-table entry that identifies the pointer field. Conversely, numeric IDs, packed colors, indices, and ordinary strip counts are not relocation sites merely because they are 32-bit values.
-
-Rebuilding should follow these invariants:
-- The relocation table identifies exactly those pointer fields that require loader adjustment (including newly created links).
-- Every non-null resolved pointer lands within its allowed target region and meets the target's alignment requirements.
-- A frame/atomic/clump list uses link addresses, not simply object-header addresses.
-- Moving an object does not invalidate any inbound pointer, sibling/child link, extra atomic, texture reference, or bone-pointer reference.
-- Table size, counts, padding, container length, and model-size fields are regenerated coherently.
-- The model remains readable without relying on identical object positions to the original file.
-Method tables
-The two method-table counts in the dump header refer to virtual-method and rendering-method entries. The Atomic + 0x24 rendering-method value is not a texture ID. Unknown entries must be preserved verbatim during edits. A plausible range or matching file size does not make a newly invented render-method ID valid.
-Model-class headers
-The structure immediately after the container/relocation setup depends on the model class. The model class is also tied to the IDE entry that references the MDL. A file containing a simple object is not arranged the same way as a vehicle, ped, or cutscene model.
-Simple object header
-Simple-object MDLs contain an array of pointers to model atomics. The count is not stored directly in this small header; it is defined by the model's IDE data.
-0x00  Xb: array of pointers to model atomics
-A simple object contains one or more atomics. Multiple atomics represent separate mesh parts under the same model definition.
-Vehicle header
-Vehicle MDLs contain a pointer to the main clump, a list of extras, and material pointer arrays used for car recoloring.
-Liberty City Stories vehicle header
-0x00  4b: pointer to Clump
-0x04  4b: number of extras
-0x08  4b: pointer to an array of pointers to extra model Atomics
-0x0C  100b: 25 pointers to materials recolored by the primary color
-0x70  100b: 25 pointers to materials recolored by the secondary color
-Vice City Stories vehicle header
-0x00  4b: pointer to Clump
-0x04  4b: number of extras
-0x08  4b: pointer to an array of pointers to extra model Atomics
-0x0C  120b: 30 pointers to materials recolored by the primary color
-0x84  100b: 25 pointers to materials recolored by the secondary color
-The VCS header has a larger primary-color material array. Vehicle extras are separate atomics and do not belong to the main clump's normal atomic cycle.
-Version	Primary array	Secondary array	Last documented header byte	Minimum documented size
-LCS	25 × u32	25 × u32	0xD3	0xD4 (212)
-VCS	30 × u32	25 × u32	0xE7	0xE8 (232)
-
-
-The array slots hold material pointers, not RGB color values. Null slots and unused entries should be preserved, as should the order of extras, clump-linked atomics, and detachable-part nodes. These are documented minimum sizes, not proof that every vehicle file ends its class header at this boundary.
-Ped header
-Ped MDLs contain a collision pointer and a clump pointer.
-0x00  4b: pointer to collision data, embedded in the MDL on standard ped files
-0x04  4b: pointer to Clump
-Peds use the clump frame hierarchy as a skeleton. Geometry is attached through atomics and animated through the skinning data in the geometry stream. Bone IDs, bone parameters, inverse bind matrices, and skin blocks must be interpreted together.
-Cutscene ped and cutscene object header
-Cutscene peds and cutscene objects use a compact header that directly stores or points into clump data.
-0x00  16b: Clump data
-Cutscene models use the same frame, bone, and skinning concepts as normal peds, with model-specific structure and bone sets.
-Clump structure
-The clump is the top-level scene object for a model. It owns the root frame and the list of atomics attached to the clump.
-0x00  4b: section ID
-0x04  4b: pointer or jump to the main frame / root frame
-
-Clump-Atomic cycle:
-0x08  4b: pointer to the Clump-Atomic link of the first Atomic
-0x0C  4b: pointer to the Clump-Atomic link of the last Atomic
-The clump-atomic cycle is a double-linked list. If no atomics are attached, the first and last atomic pointers point back to the cycle structure itself.
-
-An equivalent clump-atomic link exists inside each atomic. This allows the engine to walk from the clump to each atomic and from each atomic back through the clump-owned list.
-
-Vehicle extras are an exception. They are loaded separately and do not participate in the main model clump's clump-atomic cycle.
-Frame structure
-Frames form a model hierarchy. Static objects use frames as transforms; vehicles use them for mesh parts and dummy nodes; peds and cutscene models use them as bones. Each frame also owns an atomic-list head at +0x08.
-Frame-layout comparison
-Field	LCS PS2	LCS PSP / VCS PSP / VCS PS2
-Section ID	0x00	0x00
-Parent pointer	0x04	0x04
-Atomic-list head	0x08	0x08
-Local matrix	0x10	0x10
-Global / second matrix	0x50	0x50
-Child / sibling / root	0x90 / 0x94 / 0x98	Same
-Reserved or bone ID	Bone ID 0x9C	Reserved 0x9C
-Bone ID	0x9C	0xA0
-Bone parameters	0xA0	0xA4
-Name pointer	0xA4	0xA8
-Vehicle node ID	0xA8	0xAC
-Documented total size	0xAC	0xB0
-
-
-Do not use one fixed offset for bone IDs and frame names across all Stories builds. A four-byte mistake here can turn a valid pointer into a spurious bone index or vice versa.
-Frame hierarchy
-Each frame stores links to its parent, child, sibling, root, and attached atomics.
-Liberty City Stories PS2 frame
-0x00  4b: section type
-0x04  4b: offset to parent frame / Parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the Frame-Atomic link of the first Atomic attached to this Frame
-0x0C  4b: pointer to the Frame-Atomic link of the last Atomic attached to this Frame
-
-0x10  64b: local matrix, relative to the parent frame
-0x50  64b: global matrix, model/world-space result for this frame
-0x90  4b: pointer to child frame
-0x94  4b: pointer to sibling frame
-0x98  4b: pointer to root frame
-0x9C  4b: bone ID
-0xA0  4b: pointer to bone parameters
-0xA4  4b: pointer to frame name
-0xA8  4b: model information-node ID, used by vehicles
-Liberty City Stories PSP, Vice City Stories PSP, and Vice City Stories PS2 frame
-0x00  4b: section type
-0x04  4b: offset to parent frame / Parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the Frame-Atomic link of the first Atomic attached to this Frame
-0x0C  4b: pointer to the Frame-Atomic link of the last Atomic attached to this Frame
-
-0x10  64b: local matrix, relative to the parent frame
-0x50  64b: global matrix, model/world-space result for this frame
-0x90  4b: pointer to child frame
-0x94  4b: pointer to sibling frame
-0x98  4b: pointer to root frame
-0x9C  4b: alignment / unused field
-0xA0  4b: bone ID
-0xA4  4b: pointer to bone parameters
-0xA8  4b: pointer to frame name
-0xAC  4b: model information-node ID, used by vehicles
-The frame-atomic cycle is a double-linked list. If no atomics are attached to a frame, the first and last links point back to the frame's own cycle structure.
-Frame matrices
-Each frame contains two matrices:
-0x10: local matrix
-0x50: global matrix
-The local matrix transforms the frame relative to its parent. The global matrix is the accumulated transform after applying the parent hierarchy.
-
-For ordinary static models and vehicle parts, both matrices can be meaningful. For skinned LCS models, the second matrix is often identity or not useful as a direct bind-pose matrix. This is one of the reasons ped MDL files cannot be interpreted only by reading the visible frame transforms. The frame hierarchy, bone IDs, inverse bone matrices, and skin block have to be considered together.
-
-The general hierarchy rule is:
-global_frame_matrix = parent_global_matrix * local_frame_matrix
-Depending on the platform and the coordinate convention used by the file, matrix rows/columns and handedness must be interpreted consistently with the vertex stream and animation data.
-Bone IDs and bone parameters
-For simple objects and most vehicle frames, the bone ID field is unused and is usually -1 or 0, depending on game/platform.
-
-For ped and cutscene models, the bone ID field connects a frame to animation channels and skinning influences. LCS commonly uses named body-frame order and numeric bone IDs. A common LCS body order is:
-Root
-Pelvis
-Spine
-Spine1
-Neck
-Head
-Bip01 L Clavicle
-L UpperArm
-L Forearm
-L Hand
-L Finger
-Bip01 R Clavicle
-R UpperArm
-R Forearm
-R Hand
-R Finger
-L Thigh
-L Calf
-L Foot
-L Toe0
-R Thigh
-R Calf
-R Foot
-R Toe0
-The documented LCS bone-ID mapping for that body order is (paired element-for-element with the names above):
-0, 1, 2, 3, 4, 5,
-31, 32, 33, 34, 35,
-21, 22, 23, 24, 25,
-41, 42, 43, 2000,
-51, 52, 53, 2001
-The special toe IDs 2000 and 2001 appear in the common foot/toe chain. Some models contain extra or different bones, including face or jaw-related frames.
-
-The bone-parameter pointer links to additional per-bone data used by the engine for skinned models. The exact structure is tied to the inverse bone matrix table and animation system.
-Vice City Stories common ped bone order
-AK-73's preserved source also documents a VCS variant with a jaw bone. Unlike the LCS 24-entry order, this list contains 25 entries:
-Index	Frame / bone name	Documented bone ID
-0	Root	0
-1	Pelvis	1
-2	Spine	2
-3	Spine1	3
-4	Neck	4
-5	Head	5
-6	Jaw	8
-7	Bip01 L Clavicle	31
-8	L UpperArm	32
-9	L Forearm	33
-10	L Hand	34
-11	L Finger	35
-12	Bip01 R Clavicle	21
-13	R UpperArm	22
-14	R Forearm	23
-15	R Hand	24
-16	R Finger	25
-17	L Thigh	41
-18	L Calf	42
-19	L Foot	43
-20	L Toe0	2000
-21	R Thigh	51
-22	R Calf	52
-23	R Foot	53
-24	R Toe0	2001
-
-
-This is a common naming/ID profile, not a rule that every VCS cutscene model has exactly 25 bones. The original importer includes various bone-name and channel-order arrays; their lengths must not be assumed identical. Resolve skin indices through the actual model's bone mapping, not by taking a numeric bone ID as a zero-based array index.
-Bone-space validation
-For a skinned model, check the frame tree and the inverse bone matrices together. A correct-looking frame hierarchy can still render the mesh in the wrong pose if the inverse bind palette or mesh-local bind correction is wrong. Store the original local transforms and bind matrices before converting them to Blender or another editor's coordinates.
-Vehicle information-node IDs
-Vehicle frames use information-node IDs to identify wheels, doors, bumpers, wings, bonnet, boot, windscreen, and other dummy nodes.
-Liberty City Stories vehicle information-node IDs
-0  - simple frame
-1  - wheel_rf_dummy
-2  - wheel_rm_dummy
-3  - wheel_rb_dummy
-4  - wheel_lf_dummy
-5  - wheel_lm_dummy
-6  - wheel_lb_dummy
-7  - bump_front_dummy
-8  - bump_rear_dummy
-9  - wing_rf_dummy
-10 - wing_rr_dummy
-11 - door_rf_dummy
-12 - door_rr_dummy
-13 - wing_lf_dummy
-14 - wing_lr_dummy
-15 - door_lf_dummy
-16 - door_lr_dummy
-17 - bonnet_dummy
-18 - boot_dummy
-19 - windscreen_dummy
-Vice City Stories vehicle information-node IDs
-0  - simple frame
-1  - unknown
-2  - wheel_rf_dummy
-3  - wheel_rm_dummy
-4  - wheel_rb_dummy
-5  - wheel_lf_dummy
-6  - wheel_lm_dummy
-7  - wheel_lb_dummy
-8  - door_rf_dummy
-9  - door_rr_dummy
-10 - door_lf_dummy
-11 - door_lr_dummy
-12 - bump_front_dummy
-13 - bump_rear_dummy
-14 - wing_rf_dummy
-15 - wing_lf_dummy
-16 - wing_rr_dummy
-17 - wing_lr_dummy
-18 - bonnet_dummy
-19 - boot_dummy
-20 - windscreen_dummy
-Atomic structure
-An atomic binds geometry to a frame and to a clump. It is the renderable object unit of the MDL.
-0x00  4b: section type
-0x04  4b: pointer to parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the next Atomic in the parent Frame's atomic cycle
-0x0C  4b: pointer to the previous Atomic in the parent Frame's atomic cycle
-
-0x10  4b: unknown / unconstrained / runtime data
-0x14  4b: offset or pointer to geometry
-0x18  4b: offset or pointer to Clump
-
-Clump-Atomic cycle:
-0x1C  4b: pointer to the next Atomic in the Clump's atomic cycle
-0x20  4b: pointer to the previous Atomic in the Clump's atomic cycle
-
-0x24  4b: rendering method ID
-0x28  2b: IDE ID, usually -1 in the file and set by the engine
-0x2A  2b: breakable/detachable vehicle-part parameters
-0x2C  4b: pointer to bone parameters, used by peds and cutscene objects
-0x30  4b: unknown / unconstrained / runtime data
-The atomic participates in two separate double-linked lists:
-Frame-Atomic cycle: links an atomic to the frame that owns it
-Clump-Atomic cycle: links an atomic to the clump that owns it
-These are related but not identical. A model can have several atomics attached to different frames while still belonging to the same clump.
-
-The rendering method ID is part of the runtime rendering setup. It should not be treated as a material index or geometry flag. It selects a render path or render method known to the engine.
-Atomic traversal checks
-Before using the atomic's geometry pointer:
-1. Verify Atomic + 0x04 points to a frame owned by the expected clump or permitted external parent.
-2. Follow the frame list and the clump list independently; an atomic should not silently disappear from either traversal when attached to the clump.
-3. Verify Atomic + 0x14 reaches the intended geometry object, not the middle of a packet.
-4. Check render-method ID and the flags at +0x28/+0x2A without equating them to mesh material indices.
-5. For a vehicle extra, validate its separate extra-atomic array rather than requiring it to appear in the main clump list.
-The +0x10 and +0x30 fields are not fully characterised. Save their raw contents for round-trip writes.
-Texture list structure
-The texture list stores texture-name references and, for skinned models, points to the inverse bone matrix table. The presence of a name reference does not guarantee that the image pixels are embedded in the same MDL; texture data commonly comes from the game's separate texture resources.
-0x00  4b: section type
-0x04  4b: zero
-0x08  4b: normally 1
-0x0C  4b: pointer to Clump:TextureList:String
-0x10  4b: number of textures
-0x14  4b: number of textures, repeated
-0x18  4b: pointer to inverse bone-matrix table
-0x1C  4b: alignment, often AAAAAAAA
-For static models, the inverse bone-matrix pointer is zero/unused. For peds and cutscene models, this pointer is important because the inverse matrices define the bind relationship between the skeleton and skinned vertices.
-
-Texture references in standard MDL strip descriptors are indexes into this list. WRLD/LVZ records instead use texture IDs or hashes. These two resolution methods must not share a single unqualified lookup function.
-
-To resolve a texture, follow the model's texture list/name reference, then search the correct CHK/XTX/TEX or other game/platform texture resource. Keep the original spelling and identifier alongside the resolved image so the editor can re-export without inventing a new name/hash.
-
-The structure and number of inverse matrices is not defined by the texture count. Do not allocate one matrix per texture merely because both pointers appear in the same header.
-Geometry header
-The geometry header describes the bounds, material count, model size, vertex count, flags, tri-strip offset, and coordinate decode parameters.
-0x00  4b float: bounding sphere X
-0x04  4b float: bounding sphere Y
-0x08  4b float: bounding sphere Z
-0x0C  4b float: bounding sphere radius
-0x10  4b: packed model size and material count
-           lower 12 bits: material count
-           upper 20 bits: model size
-0x14  4b: vertex-parameter flags
-0x18  2b: total vertex count
-0x1A  2b: offset to the first tri-strip
-0x1C  12b: bounding box as 6 signed shorts
-0x28  4b float: ScaleFactorX
-0x2C  4b float: ScaleFactorY
-0x30  4b float: ScaleFactorZ
-0x34  4b float: TranslateFactorX
-0x38  4b float: TranslateFactorY
-0x3C  4b float: TranslateFactorZ
-The packed value at 0x10 combines size and material count:
+# MDL
+
+**MDL** is a model format used by Rockstar Leeds in **Grand Theft Auto: Liberty City Stories**, **Grand Theft Auto: Vice City Stories**, and related Leeds engine games. It stores meshes, materials, textures, model parts, frame hierarchies, and, for characters, bones and skinning information.
+
+This page documents the known **PS2 and PSP Stories MDL layouts**, the related **WRLD/LVZ model records**, and **Manhunt 2 PC models**. Chinatown Wars and the console versions of Manhunt 2 are included where their format relationships are known.
+
+The file extension alone does not identify the layout. For example, Manhunt 2 PS2/PSP models can have the `.dff` extension without being ordinary RenderWare DFF files. PC Manhunt 2 also uses a different MDL layout from LCS and VCS.
+
+## Contents
+
+1. [Games and file types](#1-games-and-file-types)
+2. [How the file is arranged](#2-how-the-file-is-arranged)
+3. [Stories MDL file header](#3-stories-mdl-file-header)
+4. [Model headers](#4-model-headers)
+5. [Clumps, frames and atomics](#5-clumps-frames-and-atomics)
+6. [Bone IDs and vehicle frame IDs](#6-bone-ids-and-vehicle-frame-ids)
+7. [Textures](#7-textures)
+8. [Geometry headers and materials](#8-geometry-headers-and-materials)
+9. [PS2 geometry](#9-ps2-geometry)
+10. [PSP and WRLD geometry](#10-psp-and-wrld-geometry)
+11. [Skinning, animation and coordinates](#11-skinning-animation-and-coordinates)
+12. [Manhunt 2 models](#12-manhunt-2-models)
+13. [Importing and exporting](#13-importing-and-exporting)
+14. [Related formats and research](#14-related-formats-and-research)
+
+---
+
+## 1. Games and file types
+
+### Game and platform differences
+
+The same model parts appear across several Leeds games, but the binary layout is not always identical. The platform determines how the vertices, UVs, materials, and other data are stored.
+
+| Game | Platform | Model data | Important differences |
+|---|---|---|---|
+| **Liberty City Stories** | PS2 | `.mdl`, WRLD/LVZ model data | PS2 geometry blocks; LCS PS2 frame layout; 22-byte world material rows |
+| **Liberty City Stories** | PSP | `.mdl`, WRLD/LVZ model data | PSP geometry arrays; different frame offsets; 10- or 24-byte world material rows |
+| **Liberty City Stories** | Android/iOS | Mobile assets | Console MDL records must not be assumed to match mobile model data |
+| **Vice City Stories** | PS2 | `.mdl`, WRLD/LVZ model data | PS2 geometry blocks; 30 primary-color material pointers in vehicle headers; 24-byte world material rows |
+| **Vice City Stories** | PSP | `.mdl`, WRLD/LVZ model data | PSP geometry arrays; same documented frame offsets as VCS PS2; 24-byte world material rows |
+| **Chinatown Wars** | PSP | Leeds model and WBL world data | Its own model and world layouts |
+| **Chinatown Wars** | Nintendo DS | Leeds model and world data | DS-specific geometry and storage |
+| **Manhunt 2** | PS2 | Leeds models using `.dff` | PS2 geometry; not an ordinary RenderWare DFF |
+| **Manhunt 2** | PSP | Leeds models using `.dff` | PSP geometry; not an ordinary RenderWare DFF |
+| **Manhunt 2** | PC | MDL model data | Indexed triangles, 180-byte geometry header, 44-byte material rows |
+| **Manhunt 2** | Wii | Leeds models | Wii-specific geometry and packing |
+
+### Differences between MDL, WRLD and Manhunt 2 PC
+
+| Part | Stories MDL (PS2) | Stories MDL (PSP) | WRLD / LVZ | Manhunt 2 PC |
+|---|---|---|---|---|
+| Geometry | PS2 command blocks and triangle strips | PSP geometry arrays and strips | Compact vertex records and strip counts | Triangle index array and per-vertex records |
+| Material records | Standard MDL material entries | Platform-specific MDL material entries | Compact rows selected by game/platform | 44-byte material records |
+| Texture references | Index into MDL texture list | Index into MDL texture list | Texture ID/hash | Model texture/material reference |
+| Positions | Quantized signed integers with scale/translation | Quantized platform-specific data | Usually signed 16-bit coordinates | 32-bit floating-point coordinates |
+| Skinning | Bone frames and packed influences | PSP-specific influences | Generally world geometry | Interleaved weights and bone IDs |
+
+**Do not use a PS2 vertex reader to import PSP models.** Even when the frame and material structure looks similar, the vertex stream differs.
+
+### Binary field notation
+
+Every binary layout in this page uses the same four columns:
+
+| Column | Meaning |
+|---|---|
+| **Offset** | Hexadecimal byte position from the start of the named structure |
+| **Size** | Number of bytes occupied by the field |
+| **Type** | How to read the stored bytes |
+| **Field** | What the value represents |
+
+| Type | Meaning | Type | Meaning |
+|---|---|---|---|
+| `u8` | Unsigned 8-bit integer | `s8` | Signed 8-bit integer |
+| `u16` | Unsigned 16-bit integer | `s16` | Signed 16-bit integer |
+| `u32` | Unsigned 32-bit integer | `s32` | Signed 32-bit integer |
+| `f16` | Half-precision float | `f32` | 32-bit floating-point number |
+| `ptr32` | 32-bit pointer value | `bytes` | Raw bytes or padding |
+| `f32[3]` | Three 32-bit floats | `s16[6]` | Six signed 16-bit integers |
+
+Known LCS/VCS and Manhunt 2 PC fields use **little-endian** storage unless a specific section says otherwise. All field offsets are relative to the named structure. A **file offset** is relative to the beginning of the file, while a **pointer** may require relocation before it can be followed.
+
+For example, the word `0x6C018000` is stored on disk as `00 80 01 6C`. Hexadecimal words and the byte sequence seen in a hex editor must not be confused.
+
+---
+
+## 2. How the file is arranged
+
+### Stories MDL structure
+
+A normal LCS/VCS MDL contains a file header, relocation and method tables, and one or more linked model objects. Its mesh data is reached through the model's atomics and geometry pointers.
+
+```text
+MDL file
+│
+├── File header (0x20 bytes)
+├── Pointer relocation table
+├── Method table
+│
+└── Model header
+    ├── Static object: atomic pointers
+    ├── Vehicle: clump, extras, color materials
+    ├── Ped: collision pointer, clump
+    └── Cutscene model: clump data
+         │
+         └── Clump
+             ├── Root frame
+             │   ├── Child/sibling frames
+             │   └── Attached atomics
+             ├── Atomic list
+             │   └── Geometry
+             │       ├── Geometry header
+             │       ├── Material records
+             │       └── Vertex/triangle-strip data
+             └── Texture and bone data
+```
+
+The order and location of the objects vary between files. The pointers tell the reader where the individual structures are stored; the diagram does not represent their physical order in every file.
+
+### Main structures and sizes
+
+| Structure | Size | Used for |
+|---|---:|---|
+| Stories MDL file header | `0x20` (32 bytes) | File size, relocation information, method-table information |
+| Clump | `0x10` (16 bytes) | Main model frame and atomic list |
+| Atomic | `0x34` (52 bytes) | Links a frame to renderable geometry |
+| LCS PS2 frame | `0xAC` (172 bytes) | Frame position, hierarchy, name and bone information |
+| LCS PSP / VCS PSP / VCS PS2 frame | `0xB0` (176 bytes) | Frame structure with a reserved word at `0x9C` |
+| Texture-list header | `0x20` (32 bytes) | Texture names and inverse bone-matrix pointer |
+| Stories geometry header | `0x40` (64 bytes) | Bounding volume, counts and coordinate scaling |
+| Stories MDL material descriptor | `0x20` (32 bytes) | Texture index and triangle-strip location |
+| LCS PS2 WRLD material row | `0x16` (22 bytes) | Texture, strip length, UV scaling, bounds |
+| VCS PS2 / VCS PSP WRLD row | `0x18` (24 bytes) | Compact world material record |
+| LCS PSP WRLD row | `0x0A` or `0x18` | Short or full world material record |
+| Manhunt 2 PC geometry header | `0xB4` (180 bytes) | PC mesh and vertex format information |
+| Manhunt 2 PC material row | `0x2C` (44 bytes) | Triangle range, texture and bounds |
+
+### Clumps, frames and atomics
+
+The **clump** is the main model group. A **frame** describes the position and orientation of a part, and can have child frames. An **atomic** connects a frame to the geometry it renders.
+
+A vehicle, for example, can contain one clump with frames for its body, wheels, doors and dummy positions, while atomics attach mesh data to those frames. A pedestrian uses frames as bones and animates skinned geometry through the bone hierarchy.
+
+---
+
+## 3. Stories MDL file header
+
+### File header — `0x20` bytes
+
+LCS and VCS MDL files begin with a 32-byte header. The reported signature is `ldm`; inspect the four actual bytes when identifying the file.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `bytes[4]` | File signature (`ldm` identifier) |
+| `0x04` | 4 | `u32` | Reserved, normally zero |
+| `0x08` | 4 | `u32` | MDL file/dump size |
+| `0x0C` | 4 | `u32` | Size of the data inside the container |
+| `0x10` | 4 | `ptr32` | Relocation-table pointer |
+| `0x14` | 4 | `u32` | Number of relocation entries |
+| `0x18` | 4 | `ptr32` | Method-table pointer |
+| `0x1C` | 2 | `u16` | Number of virtual-method entries |
+| `0x1E` | 2 | `u16` | Number of rendering-method entries |
+
+### Relocation table
+
+MDL files contain pointers that the game adjusts when loading the model into memory. The relocation table identifies **where those pointer values are stored**. Its entries are not a plain list of every mesh, frame or texture.
+
+| Item | Size | Meaning |
+|---|---:|---|
+| Table location | 4 bytes in header at `0x10` | Address or offset used to find the relocation table |
+| Entry count | 4 bytes in header at `0x14` | Number of pointer locations to process |
+| Entry | Build-dependent | Identifies a pointer field to relocate |
+| Pointer value at that location | Usually 4 bytes | Local address to adjust when loading |
+
+The precise relocation entry format and pointer base must be established for the target game before writing new relocation tables. The header alone does not show whether every pointer value is measured from file start, the data section, or another base.
+
+For an importer, retain each original pointer value, the byte position of that pointer, and the resolved target. When exporting a moved frame, mesh, or string, update both the pointer value and its relocation entry as needed.
+
+### Method table
+
+The method table has two sections. Their counts are recorded in the file header.
+
+| Section | Count stored at | Purpose |
+|---|---|---|
+| Virtual methods | `0x1C` | Methods associated with model or runtime objects, especially DTZ objects |
+| Rendering methods | `0x1E` | Methods used when rendering geometry |
+
+The rendering method for an atomic is stored at **atomic `+0x24`**. It is not a texture index. A writer should keep method values that it cannot identify.
+
+---
+
+## 4. Model headers
+
+The model header depends on whether the asset is a static object, vehicle, ped or cutscene model. For Stories files, the model's IDE entry can provide the object type and, for static models, the number of atomics.
+
+### Static object — atomic pointer array
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | `4 × N` | `ptr32[N]` | Pointers to the model's atomics |
+
+`N` is supplied by the relevant model definition; it is not contained in this array itself. Multiple atomics can represent separate parts of a single static object.
+
+### Liberty City Stories — vehicle header (`0xD4` documented bytes)
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Main clump |
+| `0x04` | 4 | `u32` | Number of vehicle extras |
+| `0x08` | 4 | `ptr32` | Pointer to the extra-atomic array |
+| `0x0C` | 100 | `ptr32[25]` | Materials changed by primary vehicle color |
+| `0x70` | 100 | `ptr32[25]` | Materials changed by secondary vehicle color |
+
+### Vice City Stories — vehicle header (`0xE8` documented bytes)
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Main clump |
+| `0x04` | 4 | `u32` | Number of vehicle extras |
+| `0x08` | 4 | `ptr32` | Pointer to the extra-atomic array |
+| `0x0C` | 120 | `ptr32[30]` | Materials changed by primary vehicle color |
+| `0x84` | 100 | `ptr32[25]` | Materials changed by secondary vehicle color |
+
+### Vehicle header differences
+
+| Field | LCS | VCS |
+|---|---|---|
+| Clump pointer | `0x00` | `0x00` |
+| Extra count | `0x04` | `0x04` |
+| Extras pointer | `0x08` | `0x08` |
+| Primary-color material pointers | 25 entries, `0x0C–0x6F` | 30 entries, `0x0C–0x83` |
+| Secondary-color material pointers | 25 entries, `0x70–0xD3` | 25 entries, `0x84–0xE7` |
+| Total documented header area | `0xD4` | `0xE8` |
+
+The color arrays store **pointers to materials**, not color values. Extras are separate atomics outside the usual main-clump atomic list. Keep unused material slots and the original extra order when exporting.
+
+### Pedestrian — `0x08` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Collision data, normally embedded in a standard ped MDL |
+| `0x04` | 4 | `ptr32` | Ped clump |
+
+The clump contains the ped's frames and skinned atomics. Bone information is described in [Bone IDs and vehicle frame IDs](#6-bone-ids-and-vehicle-frame-ids) and [Skinning, animation and coordinates](#11-skinning-animation-and-coordinates).
+
+### Cutscene pedestrian and object — `0x10` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 16 | Clump data | Embedded clump structure |
+
+Cutscene models may use different bones and mesh parts from normal pedestrians. Treat the model's own frame list and bone table as the source of its skeleton.
+
+---
+
+## 5. Clumps, frames and atomics
+
+### Clump — `0x10` bytes
+
+The clump owns the main frame and a list of atomics attached to the model.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Clump section ID |
+| `0x04` | 4 | `ptr32` | Root/main frame |
+| `0x08` | 4 | `ptr32` | First atomic link in the clump list |
+| `0x0C` | 4 | `ptr32` | Last atomic link in the clump list |
+
+The atomic list is doubly linked. For an empty list, both list pointers can point back to the list head within the clump. Vehicle extras are normally reached through the vehicle header instead.
+
+### Frame layout differences
+
+Frames contain both matrices and a hierarchy of parents, children and siblings. The lower portion of the frame changes between LCS PS2 and the other documented Stories layouts.
+
+| Field | LCS PS2 offset | LCS PSP / VCS PSP / VCS PS2 offset |
+|---|---|---|
+| Section ID | `0x00` | `0x00` |
+| Parent frame | `0x04` | `0x04` |
+| First/last atomic links | `0x08`, `0x0C` | `0x08`, `0x0C` |
+| Local matrix | `0x10` | `0x10` |
+| Global/second matrix | `0x50` | `0x50` |
+| Child frame | `0x90` | `0x90` |
+| Sibling frame | `0x94` | `0x94` |
+| Root frame | `0x98` | `0x98` |
+| Reserved | — | `0x9C` |
+| Bone ID | `0x9C` | `0xA0` |
+| Bone parameters | `0xA0` | `0xA4` |
+| Frame name | `0xA4` | `0xA8` |
+| Vehicle frame ID | `0xA8` | `0xAC` |
+| **Frame size** | **`0xAC`** | **`0xB0`** |
+
+### Liberty City Stories PS2 frame — `0xAC` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Frame section ID |
+| `0x04` | 4 | `ptr32` | Parent frame |
+| `0x08` | 4 | `ptr32` | First atomic link attached to this frame |
+| `0x0C` | 4 | `ptr32` | Last atomic link attached to this frame |
+| `0x10` | 64 | Matrix | Local frame matrix |
+| `0x50` | 64 | Matrix | Global/second frame matrix |
+| `0x90` | 4 | `ptr32` | First child frame |
+| `0x94` | 4 | `ptr32` | Next sibling frame |
+| `0x98` | 4 | `ptr32` | Root frame |
+| `0x9C` | 4 | `s32` | Bone ID |
+| `0xA0` | 4 | `ptr32` | Bone parameters |
+| `0xA4` | 4 | `ptr32` | Frame name |
+| `0xA8` | 4 | `u32` | Vehicle information-node ID |
+
+### Liberty City Stories PSP / Vice City Stories PS2 and PSP frame — `0xB0` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Frame section ID |
+| `0x04` | 4 | `ptr32` | Parent frame |
+| `0x08` | 4 | `ptr32` | First atomic link attached to this frame |
+| `0x0C` | 4 | `ptr32` | Last atomic link attached to this frame |
+| `0x10` | 64 | Matrix | Local frame matrix |
+| `0x50` | 64 | Matrix | Global/second frame matrix |
+| `0x90` | 4 | `ptr32` | First child frame |
+| `0x94` | 4 | `ptr32` | Next sibling frame |
+| `0x98` | 4 | `ptr32` | Root frame |
+| `0x9C` | 4 | `u32` | Reserved/alignment |
+| `0xA0` | 4 | `s32` | Bone ID |
+| `0xA4` | 4 | `ptr32` | Bone parameters |
+| `0xA8` | 4 | `ptr32` | Frame name |
+| `0xAC` | 4 | `u32` | Vehicle information-node ID |
+
+Frames use child and sibling links to describe a hierarchy. Attached atomics are reached through the frame's own atomic list, not just by following clump links.
+
+### Local and global frame matrices
+
+| Offset in frame | Size | Meaning |
+|---|---:|---|
+| `0x10` | 64 bytes | Transform relative to the parent frame |
+| `0x50` | 64 bytes | Second/global transform stored in the model |
+
+For a normal transform hierarchy, the accumulated frame matrix is calculated from parent and local transforms:
+
+```text
+global_matrix = parent_global_matrix × local_matrix
+```
+
+For skinned LCS models, the second matrix may be identity or may not directly represent the bind pose. Skinning also uses the inverse bone matrices; do not replace those with the frame's second matrix without checking the actual model.
+
+### Atomic — `0x34` bytes
+
+An atomic connects the model's geometry to a frame. It belongs to a **frame list** and, in ordinary clump models, a separate **clump list**.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Atomic section ID |
+| `0x04` | 4 | `ptr32` | Parent frame |
+| `0x08` | 4 | `ptr32` | Next atomic link in the frame list |
+| `0x0C` | 4 | `ptr32` | Previous atomic link in the frame list |
+| `0x10` | 4 | `u32` | Unknown/runtime value |
+| `0x14` | 4 | `ptr32` | Geometry |
+| `0x18` | 4 | `ptr32` | Clump |
+| `0x1C` | 4 | `ptr32` | Next atomic link in the clump list |
+| `0x20` | 4 | `ptr32` | Previous atomic link in the clump list |
+| `0x24` | 4 | `u32` | Rendering method ID |
+| `0x28` | 2 | `s16` | IDE/model ID, often `-1` before the game assigns it |
+| `0x2A` | 2 | `u16` | Vehicle detachable-part/breakable settings |
+| `0x2C` | 4 | `ptr32` | Bone parameters on skinned/cutscene models |
+| `0x30` | 4 | `u32` | Unknown/runtime value |
+
+### Frame and clump atomic lists
+
+The atomic's frame links at `0x08` and `0x0C` are different from its clump links at `0x1C` and `0x20`. Both lists must be handled when adding, deleting or moving an atomic.
+
+| List | List head | Next link in atomic | Previous link in atomic | Atomic base from link address |
+|---|---|---|---|---|
+| Frame's atomics | `frame + 0x08` | `atomic + 0x08` | `atomic + 0x0C` | `link − 0x08` |
+| Clump's atomics | `clump + 0x08` | `atomic + 0x1C` | `atomic + 0x20` | `link − 0x1C` |
+
+The final column applies when the stored pointer addresses the **embedded next-link field**, rather than the beginning of the atomic. Check the previous and next links in both directions; stop if a list loops without returning to its head.
+
+**Section identifiers seen in Stories models:**
+
+| Structure | LCS | VCS |
+|---|---|---|
+| Clump | `0x00000002` | `0x0000AA02` |
+| Atomic | `0x01050001`, `0x01000001` | `0x0004AA01` |
+
+These are known values, not a complete list of all valid section identifiers.
+
+---
+## 6. Bone IDs and vehicle frame IDs
+
+### Character bones
+
+A ped's frame has a **bone ID** for animation and skinning. The ID is not necessarily the bone's position in the file or its position in the skinning table. An MDL can also contain extra face, jaw, hand or cutscene bones.
+
+### Liberty City Stories — common ped bone IDs
+
+| Frame index | Frame name | Bone ID |
+|---:|---|---:|
+| 0 | Root | 0 |
+| 1 | Pelvis | 1 |
+| 2 | Spine | 2 |
+| 3 | Spine1 | 3 |
+| 4 | Neck | 4 |
+| 5 | Head | 5 |
+| 6 | Bip01 L Clavicle | 31 |
+| 7 | L UpperArm | 32 |
+| 8 | L Forearm | 33 |
+| 9 | L Hand | 34 |
+| 10 | L Finger | 35 |
+| 11 | Bip01 R Clavicle | 21 |
+| 12 | R UpperArm | 22 |
+| 13 | R Forearm | 23 |
+| 14 | R Hand | 24 |
+| 15 | R Finger | 25 |
+| 16 | L Thigh | 41 |
+| 17 | L Calf | 42 |
+| 18 | L Foot | 43 |
+| 19 | L Toe0 | 2000 |
+| 20 | R Thigh | 51 |
+| 21 | R Calf | 52 |
+| 22 | R Foot | 53 |
+| 23 | R Toe0 | 2001 |
+
+### Vice City Stories — common ped bone IDs
+
+This body layout includes a jaw bone. Individual ped and cutscene models may use additional frames or a different order.
+
+| Frame index | Frame name | Bone ID |
+|---:|---|---:|
+| 0 | Root | 0 |
+| 1 | Pelvis | 1 |
+| 2 | Spine | 2 |
+| 3 | Spine1 | 3 |
+| 4 | Neck | 4 |
+| 5 | Head | 5 |
+| 6 | Jaw | 8 |
+| 7 | Bip01 L Clavicle | 31 |
+| 8 | L UpperArm | 32 |
+| 9 | L Forearm | 33 |
+| 10 | L Hand | 34 |
+| 11 | L Finger | 35 |
+| 12 | Bip01 R Clavicle | 21 |
+| 13 | R UpperArm | 22 |
+| 14 | R Forearm | 23 |
+| 15 | R Hand | 24 |
+| 16 | R Finger | 25 |
+| 17 | L Thigh | 41 |
+| 18 | L Calf | 42 |
+| 19 | L Foot | 43 |
+| 20 | L Toe0 | 2000 |
+| 21 | R Thigh | 51 |
+| 22 | R Calf | 52 |
+| 23 | R Foot | 53 |
+| 24 | R Toe0 | 2001 |
+
+Bone IDs are best read from the actual frame records. A character's skinning indices must also match its bone-matrix table; the numbers in these reference tables should not be assigned blindly to a custom skeleton.
+
+### Vehicle information-node IDs
+
+Vehicle frames can describe meshes and dummy positions for wheels, doors, bumpers, wings and other movable parts. The corresponding number is stored in the frame's **vehicle information-node ID** field, at `0xA8` in LCS PS2 or `0xAC` in the other documented Stories frame layout.
+
+| ID | Liberty City Stories | Vice City Stories |
+|---:|---|---|
+| 0 | Simple frame | Simple frame |
+| 1 | `wheel_rf_dummy` | Unknown |
+| 2 | `wheel_rm_dummy` | `wheel_rf_dummy` |
+| 3 | `wheel_rb_dummy` | `wheel_rm_dummy` |
+| 4 | `wheel_lf_dummy` | `wheel_rb_dummy` |
+| 5 | `wheel_lm_dummy` | `wheel_lf_dummy` |
+| 6 | `wheel_lb_dummy` | `wheel_lm_dummy` |
+| 7 | `bump_front_dummy` | `wheel_lb_dummy` |
+| 8 | `bump_rear_dummy` | `door_rf_dummy` |
+| 9 | `wing_rf_dummy` | `door_rr_dummy` |
+| 10 | `wing_rr_dummy` | `door_lf_dummy` |
+| 11 | `door_rf_dummy` | `door_lr_dummy` |
+| 12 | `door_rr_dummy` | `bump_front_dummy` |
+| 13 | `wing_lf_dummy` | `bump_rear_dummy` |
+| 14 | `wing_lr_dummy` | `wing_rf_dummy` |
+| 15 | `door_lf_dummy` | `wing_lf_dummy` |
+| 16 | `door_lr_dummy` | `wing_rr_dummy` |
+| 17 | `bonnet_dummy` | `wing_lr_dummy` |
+| 18 | `boot_dummy` | `bonnet_dummy` |
+| 19 | `windscreen_dummy` | `boot_dummy` |
+| 20 | — | `windscreen_dummy` |
+
+The same ID can identify a different part between LCS and VCS. Read the ID using the correct game's table; keep any unknown frame name and ID when exporting.
+
+---
+
+## 7. Textures
+
+### Texture-list header — `0x20` bytes
+
+This structure stores texture-name references and a pointer to the inverse bone matrices used by skinned models. The actual texture images normally come from separate game resources.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Section ID |
+| `0x04` | 4 | `u32` | Reserved, normally zero |
+| `0x08` | 4 | `u32` | Usually `1` |
+| `0x0C` | 4 | `ptr32` | Texture string-list pointer |
+| `0x10` | 4 | `u32` | Texture count |
+| `0x14` | 4 | `u32` | Texture count, repeated |
+| `0x18` | 4 | `ptr32` | Inverse bone-matrix table |
+| `0x1C` | 4 | `u32` | Padding/alignment; often `0xAAAAAAAA` |
+
+### How textures are referenced
+
+| Model data | Texture reference | Where the texture is found |
+|---|---|---|
+| Standard Stories MDL material | Index into MDL texture list | Texture name leads to the corresponding CHK/XTX/TEX resources |
+| WRLD / LVZ world material | Texture ID/hash | World texture list or archive mapping |
+| Manhunt 2 PC material | Material texture ID and model texture records | PC Manhunt 2 texture resources |
+
+The texture list's count is the number of referenced textures, **not** the number of bones or inverse matrices. Do not use it to determine the size of the bone matrix table. Keep texture spelling and numeric IDs intact when rebuilding a file.
+
+---
+
+## 8. Geometry headers and materials
+
+### Stories geometry header — `0x40` bytes
+
+Every geometry object describes its bounds, vertex data and materials. The scale and translation fields decode the packed vertex coordinates.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `f32` | Bounding sphere center X |
+| `0x04` | 4 | `f32` | Bounding sphere center Y |
+| `0x08` | 4 | `f32` | Bounding sphere center Z |
+| `0x0C` | 4 | `f32` | Bounding sphere radius |
+| `0x10` | 4 | `u32` | Material count (low 12 bits) and model size (high 20 bits) |
+| `0x14` | 4 | `u32` | Vertex attributes/flags |
+| `0x18` | 2 | `u16` | Total vertex count |
+| `0x1A` | 2 | `u16` | Offset to first triangle strip |
+| `0x1C` | 12 | `s16[6]` | Minimum/maximum bounding-box coordinates |
+| `0x28` | 4 | `f32` | X scale |
+| `0x2C` | 4 | `f32` | Y scale |
+| `0x30` | 4 | `f32` | Z scale |
+| `0x34` | 4 | `f32` | X translation |
+| `0x38` | 4 | `f32` | Y translation |
+| `0x3C` | 4 | `f32` | Z translation |
+
+The combined value at `0x10` is decoded as:
+
+```python
 material_count = packed_value & 0xFFF
-model_size     = packed_value >> 12
-The vertex-parameter flags describe which vertex sections are present, such as positions, UVs, normals, prelight, and skinning. The exact meaning of every bit varies by game and platform, but the flags should be interpreted as the geometry stream's declaration.
+model_size = packed_value >> 12
+```
 
-The bounding box uses the same coordinate decode method as vertex positions:
-coord = signed_short / 32768.0 * scale + translate
-Geometry-header sanity checks
-A geometry reader should verify material_count = packed & 0xFFF, then use the correct material row size for that game and container. Do not assume the 20-bit model-size value is a byte count for every variant without comparing it against a valid sample. total_vertex_count is a u16 in this documented Stories header; the number of unique spatial positions may be less because tri-strip vertices can be repeated across strips.
+Positions and bounding-box values use the corresponding scale and translation values:
 
-A decoded bounding-box minimum must not exceed its corresponding maximum. A bounding sphere radius must be finite and non-negative. Scale and translation values should be checked for NaN/Infinity before constructing geometry. Bounds are useful for diagnosing endianness, wrong packing, or an off-by-one section offset.
-Material list
-MDL material rows
-A standard MDL tri-strip material descriptor is 0x20 (32) bytes. The previous 28-byte figure was inconsistent with the listed fields: the texture index at 0x1E occupies two bytes, so the row ends at 0x20.
-0x00  12b: three values (X, Y, Z); reported as point3; usage not established
-0x0C  4b: U multiplier (interpretation needs variant verification)
-0x10  4b: V multiplier (interpretation needs variant verification)
-0x14  4b: material color, unused on normal files
-0x18  4b: jump to the beginning of the tri-strips, relative to the geometry section
-0x1C  2b: number of tri-strips in the material
-0x1E  2b: texture number from TextureList
-The material row links a texture to one or more tri-strips. The tri-strip jump is reported relative to the geometry section, not necessarily the start of the file. Confirm the concrete geometry-base address before applying that jump.
+```text
+position = (stored_signed_16_bit_value / 32768.0) × scale + translation
+```
 
-Terminology: This row describes material/strip placement. It is distinct from the engine's separate render-material object (which may contain color, texture and specular pointers). The [AK-73 MaxScript importer](https://github.com/spicybung/MDL_importer) follows a geometry material-pointer list to separate render-material objects. Do not decode those objects with this 32-byte strip-descriptor table.
+The vertex flags indicate which geometry attributes are present, including positions, UVs, vertex colors, normals and skinning. Not every flag is documented for every model type.
 
-For each row, validate texture_index < texture_count when the texture list exists; add all strip counts with overflow protection; ensure the strip jump resolves inside the geometry payload. A texture index of zero is a legitimate index and should not automatically be treated as a null pointer.
-WRLD and LVZ material rows
-WRLD/LVZ material rows are more compact than normal MDL material rows and store texture IDs or hashes instead of texture names.
-PS2 WRLD material-list header
-0x00  2b int: number of materials
-0x02  2b int: size of the material section
-PSP WRLD material-list header
-0x00  4b int: number of materials
-0x04  4b float: unknown, usually 0 for LODs
-LCS PS2 WRLD material row, 22 bytes
-0x00  2b int: texture ID
-0x02  2b int: tri-strip size
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  12b: bounding box, 6 signed shorts
-VCS PS2 WRLD material row, 24 bytes
-0x00  4b int: tri-strip size
-           integer divide by 2 to obtain size/count information
-           odd remainder indicates backface culling for the current tri-strip
-0x04  2b int: texture ID
-0x06  2b half float: U multiplier
-0x08  2b half float: V multiplier
-0x0A  2b: unknown, flags / unknown
-0x0C  12b: bounding box, 6 signed shorts
-LCS PSP WRLD material row, 10 or 24 bytes
-The row size depends on the float in the PSP WRLD material-list header.
+### Standard Stories MDL material — `0x20` bytes
 
-In the documented samples, a zero float usually selects a 10-byte row and a nonzero float usually selects 24 bytes. This is a format distinction observed in WRLD data, not a universal rule to reuse for ordinary MDL materials.
-0x00  2b int: texture ID
-0x02  2b int: vertex count in the tri-strip
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  2b: unknown, flags / unknown, only present in the longer row
-0x0C  12b: bounding box, only present in the longer row
-VCS PSP WRLD material row, 24 bytes
-0x00  2b int: texture ID
-0x02  2b int: vertex count in the tri-strip
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  2b: unknown, flags / unknown
-0x0C  12b: bounding box, 6 signed shorts
-The bounding-box coordinates are decoded the same way as tri-strip coordinates:
-coord = signed_short / 32768.0 * model_scale
-The U and V multipliers are half-precision floating-point values in WRLD/LVZ rows.
-World-material size and culling checks
-Record	Stored count/size field	Interpreting its low flag bit
-LCS PS2 WRLD	u16 at +0x02	raw & 0x7FFF; top bit is reported as a culling flag
-VCS PS2 WRLD	u32 at +0x00	raw >> 1 extracts size/count portion; raw & 1 is reported as the culling state
-LCS / VCS PSP WRLD	u16 at +0x02	raw & 0x7FFF; verify culling semantics for that build
+A standard MDL material descriptor assigns a texture and a set of triangle strips to a section of geometry.
 
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 12 | 3 values | XYZ / point data; exact purpose not fully established |
+| `0x0C` | 4 | Numeric | U texture-coordinate multiplier |
+| `0x10` | 4 | Numeric | V texture-coordinate multiplier |
+| `0x14` | 4 | `u32` | Material color or unused value |
+| `0x18` | 4 | `u32` | Offset to the material's first triangle strip, relative to geometry data |
+| `0x1C` | 2 | `u16` | Number of triangle strips |
+| `0x1E` | 2 | `u16` | Texture index from the texture list |
 
-The size/count portion is not universally a byte length. Establish whether a row stores vertex count, strip size in words, or another unit from the variant and sample. In particular, raw >> 1 should not be blindly interpreted as the number of vertices without checking the packet size.
+The final field occupies bytes `0x1E–0x1F`, making the complete descriptor **32 bytes**. The strip offset is relative to its geometry section, rather than necessarily being a file offset.
 
-If a world material references a texture by numeric ID/hash, preserve that exact ID when rebuilding. Do not substitute a name-based MDL texture-list index; the values can coincide accidentally without referring to the same resource.
-DTZ-embedded MDL
-DTZ can contain Leeds model objects or model references. Embedding does not automatically mean the inner object uses a different vertex format, but it does affect how its surrounding resource references, relocation base, IDE-style information and placement are resolved.
+A separate rendering material object can also exist in the Leeds object structures. Do not parse that object as this triangle-strip descriptor.
 
-Treat the DTZ container as one layer and the embedded object as another. Do not apply an extracted standalone MDL's outer-header rule at an arbitrary DTZ offset until the enclosing record type and relocation scheme have been verified. Likewise, LVZ/IMG world sectors and DTZ object placement are related parts of the resource system, not a guarantee that every model resides in the same file.
-Geometry layout
-MDL geometry is divided into tri-strips. A tri-strip is a connected sequence of vertices used to generate triangles. This is different from a plain triangle list.
+### WRLD and LVZ material differences
 
-For each material, one or more tri-strips are read. Each tri-strip contains blocks for vertex positions, UV coordinates, vertex color/prelight, normals, skinning, and technical engine data. The block order is platform and flag dependent.
-PS2 tri-strip stream
-On PS2, the first tri-strip begins immediately after the material list. A tri-strip begins with this marker:
-6C018000
-After the marker, the vertex count is repeated twice. Then a technical block appears:
-40404020
-This technical block participates in the runtime packet; it does not directly describe visible mesh positions. The sequence is reported in the legacy reverse-engineering notes, not a promise that every platform uses the same commands.
+World geometry uses shorter material records than normal MDL geometry. Fields and sizes change between platforms.
 
-Byte order examples (little-endian words):
-Documented u32 word	Bytes in the file
-0x6C018000	00 80 01 6C
-0x40404020	20 40 40 40
-0x14000006	06 00 00 14
+| Game / platform | Material-list header | Material row | Texture ID | Strip count or size | Bounding box |
+|---|---:|---:|---|---|---|
+| LCS PS2 | 4 bytes | 22 bytes | `u16` at `0x00` | `u16` at `0x02`, highest bit used as flag | Six `s16` at `0x0A` |
+| VCS PS2 | 4 bytes | 24 bytes | `u16` at `0x04` | `u32` at `0x00`, lowest bit used as flag | Six `s16` at `0x0C` |
+| LCS PSP | 8 bytes | 10 or 24 bytes | `u16` at `0x00` | `u16` at `0x02`, highest bit used as flag | Only in 24-byte row at `0x0C` |
+| VCS PSP | 8 bytes | 24 bytes | `u16` at `0x00` | `u16` at `0x02`, highest bit used as flag | Six `s16` at `0x0C` |
 
+### PS2 WRLD material-list header — `0x04` bytes
 
-These should be read as whole 32-bit words at the expected stream positions. Do not search-and-split blindly at every occurrence: these bytes can also occur inside vertex data.
-Packet alignment and per-attribute counts
-The PS2 packet includes technical words, command fields, count fields, and alignment. The legacy MaxScript reader reads a count for each attribute block and aligns byte/short payloads to a 4-byte boundary. Geometry, UV, prelight, normals and skin blocks can have separate command counts; a robust parser checks those counts instead of assuming an attribute is always present.
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u16` | Number of materials |
+| `0x02` | 2 | `u16` | Size of material section |
 
-For a payload of N vertices and stride bytes per attribute, the minimum data length is N * stride. A block's next command often starts after padding; for 4-byte alignment:
-raw_payload_bytes = N * stride
-padded_bytes = (raw_payload_bytes + 3) & ~3
-next_command = payload_start + padded_bytes
-This is attribute payload alignment, not permission to skip arbitrary technical words. Respect the packet format and command order. The legacy importer has workarounds and special-case scanning; reproducing those workarounds as a writer can make structurally invalid exports.
+### PSP WRLD material-list header — `0x08` bytes
 
-The stream then contains the actual vertex-parameter blocks. The next tri-strip begins after the tri-strip end flag:
-14000006
-The total number of tri-strips is also represented through the material list and geometry/clump data.
-PS2 block 79: geometry
-Block 0x79 stores vertex positions.
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Number of materials |
+| `0x04` | 4 | `f32` | Additional value, often `0.0` for LOD models; influences LCS row form |
 
-Each coordinate is a signed short:
-X: 2b signed short
-Y: 2b signed short
-Z: 2b signed short
-The decoded coordinate is:
-X = signed_short_X / 32768.0 * ScaleFactorX + TranslateFactorX
-Y = signed_short_Y / 32768.0 * ScaleFactorY + TranslateFactorY
-Z = signed_short_Z / 32768.0 * ScaleFactorZ + TranslateFactorZ
-Block size:
-4 bytes block header + 6 bytes * vertex_count
-The documented position block is followed by technical word 0x50505020. A position payload with an odd number of s16 triplets needs padding to a four-byte boundary; never start the next command in the middle of that padding.
-PS2 block 76: UV
-Block 0x76 stores UV coordinates.
+### Liberty City Stories PS2 WRLD material — `0x16` bytes
 
-Each UV component is usually an unsigned byte:
-U: 1b unsigned byte
-V: 1b unsigned byte
-For MDL data, UVs are commonly decoded by dividing by 128.0 and then applying the material UV multipliers. The historical AK-73 importer instead uses byte / 255.0 * 2.0 in one path, which is close to, but not numerically identical to, byte / 128.0. Preserve the original integer values in a writer and verify the actual variant's multiplier with a known texture-aligned model.
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u16` | Texture ID |
+| `0x02` | 2 | `u16` | Triangle-strip size/count with flag at bit 15 |
+| `0x04` | 2 | `f16` | U multiplier |
+| `0x06` | 2 | `f16` | V multiplier |
+| `0x08` | 2 | `u16` | Unknown flags/value |
+| `0x0A` | 12 | `s16[6]` | Bounding box |
 
-For WRLD/LVZ data, UVs are commonly decoded by dividing by 255.0 and then applying the material UV multipliers.
+Strip size/count without the high flag bit: `raw_value & 0x7FFF`.
 
-Block size:
-4 bytes block header + 2 bytes * vertex_count
-PS2 block 6F: Stories prelight
-Block 0x6F stores vertex prelight data for GTA LCS and GTA VCS.
+### Vice City Stories PS2 WRLD material — `0x18` bytes
 
-The color is stored as 16-bit RGBA 5551.
-R: 5 bits
-G: 5 bits
-B: 5 bits
-A: 1 bit
-Block size (before alignment):
-4 bytes block header + 2 bytes * vertex_count
-For this RGBA5551 packing, the legacy importer interprets the low five bits as red, then green, blue, and the top bit as alpha:
-red   = (packed_color & 0x001F) * 255 / 31
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `u32` | Triangle-strip size/count and culling flag in lowest bit |
+| `0x04` | 2 | `u16` | Texture ID |
+| `0x06` | 2 | `f16` | U multiplier |
+| `0x08` | 2 | `f16` | V multiplier |
+| `0x0A` | 2 | `u16` | Unknown flags/value |
+| `0x0C` | 12 | `s16[6]` | Bounding box |
+
+The main strip-size portion is `raw_value >> 1`; `raw_value & 1` is the culling flag. Confirm the unit of the size field from the geometry record before treating it as a vertex count.
+
+### Liberty City Stories PSP WRLD material — `0x0A` bytes
+
+This shorter row is commonly used when the extra `f32` in the PSP material-list header is zero.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u16` | Texture ID |
+| `0x02` | 2 | `u16` | Triangle-strip vertex count and high-bit flag |
+| `0x04` | 2 | `f16` | U multiplier |
+| `0x06` | 2 | `f16` | V multiplier |
+| `0x08` | 2 | `u16` | Unknown flags/value |
+
+### Liberty City Stories PSP WRLD material — `0x18` bytes
+
+The longer LCS PSP row is associated with other material-list header values and includes a bounding box.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u16` | Texture ID |
+| `0x02` | 2 | `u16` | Triangle-strip vertex count and high-bit flag |
+| `0x04` | 2 | `f16` | U multiplier |
+| `0x06` | 2 | `f16` | V multiplier |
+| `0x08` | 2 | `u16` | Unknown flags/value |
+| `0x0A` | 2 | `u16` | Additional unknown flags/value |
+| `0x0C` | 12 | `s16[6]` | Bounding box |
+
+### Vice City Stories PSP WRLD material — `0x18` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u16` | Texture ID |
+| `0x02` | 2 | `u16` | Triangle-strip vertex count and high-bit flag |
+| `0x04` | 2 | `f16` | U multiplier |
+| `0x06` | 2 | `f16` | V multiplier |
+| `0x08` | 2 | `u16` | Unknown flags/value |
+| `0x0A` | 2 | `u16` | Additional unknown flags/value |
+| `0x0C` | 12 | `s16[6]` | Bounding box |
+
+For PSP material rows, the strip count without the high flag bit is `raw_value & 0x7FFF`.
+
+### World geometry bounding boxes
+
+World bounding-box coordinates are signed 16-bit integers. The documented scaling is:
+
+```text
+coordinate = (signed_16_bit_value / 32768.0) × model_scale
+```
+
+Some world records store translation separately from the material row. Use the matching world's coordinate transform rather than automatically applying normal MDL translations to this formula.
+
+### MDL inside DTZ
+
+DTZ can contain model objects and references alongside model definitions, placement data and texture/resource mapping. The enclosing DTZ record determines how its pointers are resolved. A standalone MDL header should not be assumed to exist at every embedded model offset.
+
+---
+## 9. PS2 geometry
+
+### Triangle-strip structure
+
+LCS and VCS PS2 geometry uses triangle strips. A strip contains a series of vertices that form connected triangles. Instead of storing three new vertices for every triangle, each new triangle normally reuses the last two vertices.
+
+The documented stream includes command words for strip setup, attribute blocks and strip termination.
+
+| Word or block | Bytes on disk | Purpose |
+|---|---|---|
+| `0x6C018000` | `00 80 01 6C` | Beginning of a documented strip sequence |
+| Vertex count values | Depends on command | Count appears twice near the strip beginning |
+| `0x40404020` | `20 40 40 40` | Technical setup word |
+| `0x79` | In command word | Vertex positions |
+| `0x76` | In command word | UV coordinates |
+| `0x6F` | In command word | LCS/VCS vertex colors |
+| `0x6E` | In command word | Manhunt 2 PS2 vertex colors |
+| `0x6A` | In command word | Normals |
+| `0x6C` | In command word | Skinning |
+| `0x14000006` | `06 00 00 14` | Strip end word |
+
+The values above describe 32-bit words and command IDs, **not** an instruction to search the whole file for those byte sequences. The same bytes may occur inside normal vertex data.
+
+### Attribute blocks and alignment
+
+An attribute block contains a command header and its vertex values. Each command can have its own count. Read those counts rather than assuming every strip has identical blocks.
+
+| Attribute | Command ID | Data per vertex | Data size for `N` vertices |
+|---|---|---:|---:|
+| Position | `0x79` | 6 bytes | `6 × N` |
+| UV | `0x76` | 2 bytes | `2 × N` |
+| LCS/VCS color | `0x6F` | 2 bytes | `2 × N` |
+| Manhunt 2 color | `0x6E` | 4 bytes | `4 × N` |
+| Normal | `0x6A` | 3 bytes | `3 × N` |
+| Skinning | `0x6C` | 16 bytes | `16 × N` |
+
+These data sizes exclude the **4-byte command header** and any padding. Attribute data is commonly aligned to a four-byte boundary:
+
+```python
+raw_size = vertex_count * attribute_stride
+aligned_size = (raw_size + 3) & ~3
+next_block = data_start + aligned_size
+```
+
+Do not discard technical words between commands; they are part of the PS2 stream.
+
+### Position block — `0x79`
+
+Each position is three signed 16-bit coordinates, totaling **6 bytes per vertex**.
+
+| Offset within vertex | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `s16` | X |
+| `0x02` | 2 | `s16` | Y |
+| `0x04` | 2 | `s16` | Z |
+
+Each coordinate is decoded with the matching value from the 64-byte geometry header:
+
+```text
+X = (stored_X / 32768.0) × ScaleX + TranslateX
+Y = (stored_Y / 32768.0) × ScaleY + TranslateY
+Z = (stored_Z / 32768.0) × ScaleZ + TranslateZ
+```
+
+The documented position block is followed by technical word `0x50505020` in the common PS2 strip sequence. Read any alignment bytes before advancing to the following command.
+
+### UV block — `0x76`
+
+Each UV coordinate uses **2 bytes per vertex**.
+
+| Offset within vertex | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 1 | `u8` | U |
+| `0x01` | 1 | `u8` | V |
+
+The common MDL UV scaling is:
+
+```text
+U = (stored_U / 128.0) × material_U_multiplier
+V = (stored_V / 128.0) × material_V_multiplier
+```
+
+Some importer paths use `(value / 255.0) × 2.0` as a near-equivalent mapping. The two formulas are not numerically identical; verify the target model and keep the original integer UVs when possible. WRLD/LVZ commonly uses division by `255.0` instead.
+
+### Liberty City Stories / Vice City Stories vertex colors — `0x6F`
+
+Each prelight color uses **2 bytes per vertex** in RGBA5551 format. It contains five bits for each color channel and one alpha bit.
+
+| Bits | Size | Channel | Range |
+|---|---:|---|---|
+| `0–4` | 5 bits | Red | `0–31` |
+| `5–9` | 5 bits | Green | `0–31` |
+| `10–14` | 5 bits | Blue | `0–31` |
+| `15` | 1 bit | Alpha | `0` or `1` |
+
+```python
+red = (packed_color & 0x001F) * 255 / 31
 green = ((packed_color >> 5) & 0x001F) * 255 / 31
-blue  = ((packed_color >> 10) & 0x001F) * 255 / 31
-alpha = 255 if (packed_color & 0x8000) else 0
-Using /31 maps the maximum five-bit channel to 255; historical code may approximate this with /32. Preserve the single alpha bit exactly when exporting, rather than replacing it with an arbitrary floating-point opacity.
-PS2 block 6E: Manhunt 2 prelight
-Block 0x6E stores vertex prelight data for Manhunt 2.
+blue = ((packed_color >> 10) & 0x001F) * 255 / 31
+alpha = 255 if packed_color & 0x8000 else 0
+```
 
-Each channel is one byte and should be read as BGRA.
-B: 1b
-G: 1b
-R: 1b
-A: 1b
-Block size:
-4 bytes block header + 4 bytes * vertex_count
-PS2 block 6A: normals
-Block 0x6A stores normal vectors.
+The single alpha bit must be preserved on export. Do not write four ordinary 8-bit RGBA bytes in place of the two-byte value.
 
-Each normal component is a signed byte:
-X: 1b signed byte
-Y: 1b signed byte
-Z: 1b signed byte
-The decoded normal component is:
-component = max(-1.0, signed_byte / 127.0)
-Block size:
-4 bytes block header + 3 bytes * vertex_count
-Normals should be interpreted in the same coordinate convention as positions. The raw signed value -128 is representable in an s8 but gives less than -1 under /127.0; clamp before use. If the model space is converted, transform normals by the inverse-transpose of the linear transform when there is non-uniform scale, then renormalise. Do not apply position translation to normals.
-PS2 block 6C: skinning
-Block 0x6C carries the PS2 skinning payload in skinned peds and cutscene atomics. The documented stride is 16 bytes per vertex: four 4-byte influence records.
-Offset in influence	Size	Interpretation from AK-73's PS2 reader
-+0x00	u8	Packed bone-slot byte; importer uses bone_slot = value // 4
-+0x01	u8	Reserved/unknown byte; importer skips it
-+0x02	u16	Compact weight value; see conversion note below
+### Manhunt 2 PS2 vertex colors — `0x6E`
 
+The documented Manhunt 2 color block uses **4 bytes per vertex**, in BGRA order.
 
-For each vertex, read four consecutive records:
-+0x00 influence 0 (4 bytes)
-+0x04 influence 1 (4 bytes)
-+0x08 influence 2 (4 bytes)
-+0x0C influence 3 (4 bytes)
-Block size, excluding any surrounding packet alignment:
-4 bytes block header + vertex_count * 16 bytes
-Important clarification about weights: The preserved AK-73 MaxScript source reads the last two bytes of each influence as u16 and passes that value through Short2Float. That function shifts the 16-bit word into the upper 16 bits of an IEEE-754 single-precision float. This is not the same conversion as IEEE-754 half precision (f16). Earlier versions of this wiki described all three non-ID bytes as unknown; that wording omitted a useful documented decoder.
+| Offset within vertex | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 1 | `u8` | Blue |
+| `0x01` | 1 | `u8` | Green |
+| `0x02` | 1 | `u8` | Red |
+| `0x03` | 1 | `u8` | Alpha |
 
-For normal finite encoded weights, the historical importer performs the equivalent of:
+### Normal block — `0x6A`
+
+Each normal uses **3 signed bytes per vertex**.
+
+| Offset within vertex | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 1 | `s8` | X |
+| `0x01` | 1 | `s8` | Y |
+| `0x02` | 1 | `s8` | Z |
+
+```python
+normal_component = max(-1.0, stored_signed_byte / 127.0)
+```
+
+The minimum signed byte is `-128`; clamping avoids values below `-1.0`. Apply model-axis changes to normals as well as vertex positions. Normals must not receive position translation.
+
+### Skinning block — `0x6C`
+
+Skinned peds and cutscene models store **four bone influences per vertex**, each four bytes. A complete vertex skinning record occupies **16 bytes**.
+
+| Offset within vertex | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | Influence | Bone influence 0 |
+| `0x04` | 4 | Influence | Bone influence 1 |
+| `0x08` | 4 | Influence | Bone influence 2 |
+| `0x0C` | 4 | Influence | Bone influence 3 |
+
+**One 4-byte influence:**
+
+| Offset within influence | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 1 | `u8` | Packed bone slot |
+| `0x01` | 1 | `u8` | Reserved/unknown |
+| `0x02` | 2 | `u16` | Packed weight |
+
+The documented PS2 importer reads the bone slot as:
+
+```python
+bone_slot = packed_bone_byte // 4
+```
+
+The weight is stored as the **upper 16 bits of a 32-bit floating-point bit pattern**. This is not the same encoding as an IEEE half-precision float. A decoding function for that packed form is:
+
+```python
 import struct
 
-def decode_packed_ps2_weight(raw_word):
-    float_bits = raw_word << 16
-    return struct.unpack('<f', struct.pack('<I', float_bits))[0]
-The historical name Short2Float refers to 16 stored bits of a 32-bit float, not an IEEE half-float. The old implementation has its own handling of zero/subnormal encodings; test edge cases before assuming perfect equivalence for every possible bit pattern. For example, the stored word 0x3F80 maps to float 1.0 with this method, whereas IEEE f16 uses 0x3C00 for 1.0. Confirm this representation against actual ped bytes before assuming every console revision uses it.
 
-A correct implementation must distinguish bone-slot index, frame bone ID, and palette index. A zero-weight influence may use a slot value whose meaning is irrelevant to deformation; validate nonzero influences before treating an apparent out-of-range index as fatal.
+def decode_ps2_weight(stored_word):
+    float_bits = stored_word << 16
+    return struct.unpack("<f", struct.pack("<I", float_bits))[0]
+```
 
-Exporting: Keep each influence's original reserved byte if its meaning is unknown. Encode the chosen weight representation, check that up to four weights have finite values, and verify the total is close to one before quantisation. Do not silently change the bone palette or reorder bones to make a Blender armature look correct.
-PSP geometry
-The PSP version stores geometry as arrays of tri-strips, UV coordinates, prelight, normals, and platform-specific vertex payloads. It is not identical to the PS2 VIF-like block stream.
+For example, a stored weight of `0x3F80` decodes to `1.0` with this representation. Keep the unknown byte, use the model's actual bone list, and check that the four final weights are valid for the target mesh. The exact treatment of special float values and every game revision is not completely documented.
 
-The PSP reader must use the PSP-specific vertex/strip declaration, not the PS2 command words (0x79, 0x76, etc.) as a universal parser. No single PSP vertex-row layout for every model class is established by the supplied notes. Where a flag/stride is unknown, preserve the original bytes and report the unsupported variant rather than inventing vertex attributes.
+### Triangle-strip winding
 
-The documented PSP geometry rules are:
-Geometry is still organized by tri-strip.
-Material rows provide texture and tri-strip information.
-Coordinates are still quantized and require scale/decode values.
-WRLD/LVZ versions use compact 10-byte or 24-byte rows.
-WRLD geometry
-WRLD geometry is a compact stream. In the documented variants, vertex-count or strip-size information is stored in the material row; the unit and flag interpretation depend on the game/platform. The first tri-strip begins immediately after the material list.
-tri_strip_size = vertex_count * vertex_row_size
-For WRLD, one common vertex row is 10 bytes:
-0x00  2b: UV
-0x02  2b: vertex color / prelight
-0x04  2b: X coordinate
-0x06  2b: Y coordinate
-0x08  2b: Z coordinate
-Coordinates are decoded with the WRLD scale values. UV and prelight are decoded similarly to the PS2 MDL/WRLD rules.
+A strip with `N` vertices can form up to `N − 2` triangles. The order of two reused vertices alternates for each face, as illustrated below.
 
-Each next tri-strip begins after the end of the previous one. Unlike the PS2 MDL stream, WRLD geometry is often more tightly packed and depends heavily on material-row sizes and counts.
-Triangle strips, winding and degenerates
-A triangle strip of N vertices usually yields at most N - 2 candidate triangles. Vertices are not indexed in the same manner as a PC MH2 triangle list. Each successive triangle reuses the previous two vertices and alternates its effective winding.
+| Triangle | Vertex indices |
+|---:|---|
+| 0 | `(0, 1, 2)` |
+| 1 | `(2, 1, 3)` |
+| 2 | `(2, 3, 4)` |
+| 3 | `(4, 3, 5)` |
 
-For strip indices 0, 1, 2, 3, 4, one common orientation convention is:
-triangle 0: (0, 1, 2)
-triangle 1: (2, 1, 3)   <-- opposite order of the two reused indices
-triangle 2: (2, 3, 4)
-This gives a consistent winding after alternating the order. Another renderer or import tool may use the inverse convention; compare face normals and culling with a known model, and reverse the entire strip orientation only when warranted, not by arbitrarily inverting random triangles.
-Degenerate triangles
-Strips may use repeated vertices to restart or connect segments without drawing visible faces. A triangle whose indices repeat, or whose three transformed points have zero area, is degenerate. It must not create a visible face. Still preserve the source strip's vertex sequence if you intend byte-accurate round trips, because removing repeated vertices can change parity and change which triangles face the camera.
+```python
 def triangle_strip_faces(vertex_count):
     faces = []
-    for index in range(2, vertex_count):
-        if index % 2 == 0:
-            faces.append((index - 2, index - 1, index))
+    for vertex_index in range(2, vertex_count):
+        if vertex_index % 2 == 0:
+            face = (vertex_index - 2, vertex_index - 1, vertex_index)
         else:
-            faces.append((index - 1, index - 2, index))
+            face = (vertex_index - 1, vertex_index - 2, vertex_index)
+        faces.append(face)
     return faces
-This helper only constructs candidate index triples; it cannot detect zero-area triangles without positions. Some strips may also encode explicit skip/restart rules. Do not infer them solely from a culling flag in a WRLD material row.
-Preserving per-corner attributes
-Two triangles can share the same spatial position but differ in UV coordinates, prelight, normal, or skinning. When importing into a mesh editor, keep per-loop UV/normal/color information where available, rather than deduplicating vertices solely by (x, y, z). When exporting, split source vertices where attribute seams require it, then reconstruct the strip with the chosen game's vertex representation.
-Skinning and animation-related data
-Skinned MDL files store the bind relationship between vertices and bones. The important pieces are:
-Frame hierarchy
-Bone IDs on frames
-Bone parameter pointers
-Inverse bone matrix table from the texture-list structure
-Skinning block in the geometry stream
-Animation track IDs and/or compact channel order from ANIM data
-The MDL itself does not generally contain the complete animation clips used by the described Stories workflow. Those clips are stored in associated animation resources such as .anim (and other game-specific animation banks). However, MDL stores the skeleton, bind-pose data, and skinning data needed for those animations to affect the mesh.
+```
 
-For LCS peds, animation channels can be resolved through bone IDs and, in some compact animation banks, through fixed channel order. A compact 22-track body animation can drive body, arms, and legs by order even when hash or explicit IDs are incomplete.
+Repeated vertices can form invisible, zero-area triangles. These are useful for connecting strips or changing strip parity and should not automatically be removed from data intended for export. When creating a Blender mesh, a face can have different UVs, vertex colors and normals at shared corners, so keep each corner's attributes intact.
 
-In tested LCS ped files, non-root body animation tracks require quaternion handedness to be interpreted in the MDL local basis. The skeleton frame basis therefore affects how ANIM rotations deform the mesh.
+---
 
-In structural terms:
-MDL frame hierarchy = skeleton definition
-MDL inverse matrices = bind correction / inverse bind pose
-MDL skin block = vertex-to-bone influence table
-ANIM tracks = animated local transforms applied to matching bones
-For a skinned vertex, the conceptual deformation path is:
-bind-space vertex
-  -> influenced by up to four bones
-  -> each bone uses frame transform and inverse bind matrix
-  -> weighted result gives displayed vertex position
-The exact runtime math is engine-specific, but all of these data pieces are part of the format relationship.
-Coordinate and matrix notes
-MDL stores quantized geometry and matrix-based frame transforms. The main coordinate rules are:
-Vertex positions are signed shorts decoded using scale and translate values.
-WRLD/LVZ bounding boxes are decoded with the same scale logic as positions.
-Normals are signed bytes divided by 127.
-UVs use byte-sized packed values and material UV multipliers.
-For frame transforms, a model contains both local and global matrices. These should not be blindly treated as two interchangeable bind poses. Static objects and vehicle models often make direct use of both. LCS skinned models commonly have identity or otherwise unhelpful second matrices, so the real bind relationship must also use the inverse bone matrix table and skinning data.
+## 10. PSP and WRLD geometry
 
-Because the file is platform-specific, coordinate conversion must be done consistently across:
-vertices
-normals
-frame matrices
-inverse bone matrices
-animation rotations
-A mismatch between any of these spaces produces the usual visible failures: limbs attached to the wrong place, twisted skeletons, mirrored animation, broken legs, or mesh parts not following bones.
-Converting a model for Blender or another editor
-Keep source space and editor space separate. Record the conversion matrix C, the source local and global frame matrices, and the original inverse bind palette. Apply transformations coherently:
-position_editor = C * position_source
-normal_editor   = normal_matrix(C) * normal_source
-frame_editor    = C * frame_source * inverse(C)     (basis-conjugation convention)
-The frame expression is appropriate only when a transform matrix and its basis are being changed under a consistent column-vector convention; exporters using row vectors must use the corresponding order. The same basis change must be applied to inverse bind matrices and animation transforms. A handedness flip may also require a global triangle winding adjustment.
+### PSP MDL geometry
 
-Do not:
-- Reinterpret the frame's second matrix as an inverse bind pose solely because it is present.
-- Multiply a skinned mesh by its rest-pose transform twice.
-- Rename/move bones and then assume their original numeric palette indices are unchanged.
-- Reorder or delete toe, jaw, face or helper bones without rebuilding every dependent table.
-- Regenerate normals in editor space and forget to return them to source space before packing.
-Mesh, skeleton and animation are separate concerns
-A valid MDL can display correctly while its ANIM data deforms incorrectly. Conversely, the bone names and frame hierarchy may look correct even when vertex influences point to the wrong slots. Test static geometry, rest pose, inverse bind reconstruction, and animation playback as separate steps. This prevents fixing a skinning bug by corrupting the geometry or frame tables.
-Manhunt 2 MDL version
-The Manhunt 2 MDL version has a similar high-level object structure, but its geometry storage differs by platform. The PS2 and PSP versions use the .DFF extension even though the internal format is related to Leeds MDL rather than ordinary RenderWare DFF.
+PSP MDL models still use materials, triangle strips, vertex coordinates, UVs and optional normals or skinning, but their layout differs from the PS2 command-block stream.
 
-Manhunt 2 platform variants retain the higher-level model structure while changing geometry storage.
-File structure
-PC MH2 is not a Stories ldm dump. The published [Manhunt 2 PC MDL format specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) describes an outer 32-byte header, followed by a pointer to the first entry index at file offset 0x20. An example file starts with bytes 4D 44 4C 00 (MDL\0). The full meaning of the remainder of the outer header is not established.
-Outer file header and entry list (documented PC variant)
-File + 0x00  32b: outer header, beginning with "MDL\0" in example
-File + 0x20   4b: file offset of first entry-index record
+| Part | PSP MDL |
+|---|---|
+| Triangle arrangement | Triangle strips |
+| Position data | Quantized, decoded using the model's scale/coordinate values |
+| UVs and colors | PSP-specific vertex arrays/records |
+| Normals | Present where specified by the model's vertex format |
+| Skinning | PSP-specific representation on skinned models |
+| Material data | Associated texture and strip information |
 
-Entry-index record (12 bytes):
-  +0x00  u32: next entry-index offset
-  +0x04  u32: reserved/undocumented
-  +0x08  u32: current model-entry offset
-In the published sample traversal, the entry-index list terminates when the next pointer equals 0x20 (the index head/sentinel). Do not assume a zero pointer is the only possible end condition. Save a visited-offset set to reject a malformed cyclic list.
-Per-entry clump/model record
-The same reference documents a 36-byte model entry:
-Offset	Size	Purpose
-0x00	4	Root-bone pointer
-0x04	16	Reserved/undocumented
-0x14	4	Object-list index/head pointer
-0x18	4	First object-info pointer
-0x1C	4	Last object-info pointer
-0x20	4	Reserved/undocumented
+A complete byte-level layout for **every PSP model class** is not established by the information collected here. Do not invent missing field offsets or decode a PSP stream as PS2 commands just because both contain triangle strips.
 
+### WRLD/LVZ world geometry
 
-The name can be stored at root_bone_offset + 0x18 in the documented PC layout. The root bone begins a hierarchy of named bones and mesh attachments; it is not equivalent to a Stories 0xAC/`0xB0` frame.
-Older 8-byte list-head notes
-Some Leeds reverse-engineering notes describe an 8-byte pair of first/last model-search links and a 12-byte linked-list row with next, previous and current-model pointers. That description may refer to an internal list head or an alternate layout, rather than the outer file header. Because the supplied notes do not establish their equivalence, do not apply the 8-byte layout at file offset zero without first comparing the file signature, pointer at +0x20, and actual list node bytes.
+WRLD geometry is more compact. The material row supplies the strip size or vertex count, and the geometry is usually stored as tightly packed vertex records. The exact meaning of the length/count field depends on the game and platform.
 
-A tool should record the layout it detected rather than silently merging two incompatible descriptions.
-PC version geometry
-Header
-Header size: 180 bytes.
-0x00  4b: offset to the list of used textures
-0x04  4b: number of textures used in the model
-0x08  4b: offset to bones for the current model, zero if no bones are attached
-0x0C  4b: unknown
-0x10  4b: unknown, normally 1
-0x14  12b: padding
-0x20  4b: signature, 0x45D454
-0x24  4b: model size
-0x28  4b: unknown, usually 0
-0x2C  4b: number of materials in the model
-0x30  4b: number of polygon indices
-            triangle_count = index_count / 3 (if divisible by three)
-0x34  16b: bounding sphere, X Y Z radius
-0x44  12b: three floats, normally 1.0, 1.0, 1.0
-0x50  4b: number of vertices in the model
-0x54  12b: padding
-0x60  4b: stride for one vertex
-0x64  44b: unknown data
-0x90  4b: vertex parameters
-0x94  32b: unknown data
-Material list
-The material list follows the header. Each material row is 44 bytes.
-0x00  24b: bounding box, 6 floats
-0x18  2b: number of polygon indices for the current material
-            triangle_count_for_material = index_count / 3 (if divisible by three)
-0x1A  2b: texture ID
-0x1C  2b: starting polygon-index offset / index count to skip (verify units)
-0x1E  14b: unknown
-Polygon indices
-The polygon-index table follows the material list. Each index is 2 bytes (u16). The total index count is stored at object-header +0x30.
+A common world vertex record is **10 bytes**:
 
-For a conventional triangle list, groups of three indices form faces. Validate every index against the actual vertex count and each material's index range against the global index count. Preserve the original material ranges; a writer that assigns all polygons to the first material is not reconstructing the source file.
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `u8[2]` | U and V coordinates |
+| `0x02` | 2 | `u16` | Packed vertex color/prelight |
+| `0x04` | 2 | `s16` | X coordinate |
+| `0x06` | 2 | `s16` | Y coordinate |
+| `0x08` | 2 | `s16` | Z coordinate |
 
-Index count versus triangle count: Do not confuse the field's index_count with a triangle count. For a triangle list, triangle_count = index_count // 3, provided the count is divisible by three.
-Vertex structure and attached parameters
-Unlike DFF, where vertex parameters are usually stored in separate tables, PC Manhunt 2 MDL stores vertex parameters directly after the vertex coordinates in each vertex row.
+The vertex-data length for this record is:
 
-The vertex-row size is controlled by the vertex-parameter flags and stride in the header.
+```text
+strip_bytes = vertex_count × 10
+```
 
-Vertex parameter order:
-12b: position, 3 floats X Y Z
-20b: skinning, 4 float weights and 4 byte bone IDs
-8b: normal, three signed 16-bit values (X,Y,Z) and 2 bytes padding
-4b: vertex color, BGRA
-8b: UV1, 2 floats
-8b: UV2, 2 floats, used by some models for an additional overlay (e.g. body/blood effects)
-PC vertex-format IDs and stride validation
-The published [Manhunt 2 PC MDL specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) lists these vertex-format IDs:
-Format ID	Meaning	Reported size in published table	Size implied by published field offsets
-0x52	Position, packed normal, BGRA	20	24
-0x152	Above + UV1	28	32
-0x252	Above + UV1 + UV2	36	40
-0x115E	Position, four weights and four IDs, normal, BGRA, UV1	44	52
-0x125E	Above + UV2	52	60
+For other records, use the actual vertex size specified by that platform's stream. A world strip can start immediately after the material list and the following strip can begin at the end of the previous strip, subject to any platform-specific padding.
 
+### Texture and coordinate differences
 
-These figures conflict within that published reference. For example, its 0x115E table places UV1 at +0x2C, eight bytes long, so the record would end at 0x34 (52 bytes), not 44 bytes. The discrepancy is not resolved here by assuming the larger or smaller column is universally correct.
+| Value | Standard MDL | WRLD/LVZ |
+|---|---|---|
+| Texture reference | Texture-list index | Texture ID/hash |
+| Typical PS2 UV scale | `value / 128.0` and material multiplier | `value / 255.0` and material multiplier |
+| Position scaling | `s16 / 32768 × scale + translation` | `s16 / 32768 × world/model scale` (plus applicable world transform) |
+| Material row | Standard 32-byte descriptor | Platform-specific 10-, 22-, or 24-byte row |
+| Strip length | Material strip reference/count and PS2 packet | Material row's count/size field |
 
-The authoritative stride for a specific object is the u32 at its geometry header +0x60, verified against the actual byte span and the game's accepted file. Use the format ID at +0x90 to interpret attributes, but verify that all declared fields fit within the observed stride before reading them. If the ID and stride disagree, report the values and preserve the original buffer rather than forcing a guessed format.
+World models can also depend on their sector placement and surrounding level data. Preserve the source model's position, material IDs and any world-level transforms when editing or exporting.
 
-The published decoding hints are:
-format_id = read_u32(object_header + 0x90)
-format_group = format_id >> 8
+---
+
+## 11. Skinning, animation and coordinates
+
+### How skinned models work
+
+A skinned MDL is animated using several related pieces of data:
+
+| Model part | Purpose |
+|---|---|
+| Frames | The bone hierarchy and each bone's transform |
+| Bone IDs | Connect named frames with animation channels |
+| Bone parameters | Extra information for particular bones |
+| Inverse bone matrices | Restore the relationship between the original mesh and its bones |
+| Vertex skinning | Up to four bone influences and weights for each vertex in the documented PS2 record |
+| Animation resources | Store the animation tracks applied to the bones |
+
+Animation clips are normally stored separately, including in `.anim` or other game-specific animation banks. The MDL supplies the skeleton and skinning information that makes the animation affect the mesh.
+
+### Animation track matching
+
+For LCS peds, animation channels may be matched by bone ID or by the known order of a compact animation bank. Some body animations use 22 tracks and depend on a defined body-bone order. A missing explicit channel ID does not necessarily mean the animation has no matching frame.
+
+The local frame rotation basis matters, particularly for non-root bones. Applying an animation quaternion under the wrong axis convention can make limbs twist or move in the wrong direction.
+
+### Frame matrices and bind pose
+
+| Data | Meaning |
+|---|---|
+| Local frame matrix | Position/orientation relative to the parent frame |
+| Global/second frame matrix | Additional frame transform stored in the MDL |
+| Inverse bone matrix | Correction used when deforming vertices with that bone |
+| Vertex weight | Amount that the bone influences the vertex |
+
+Do not substitute a frame's second matrix for the inverse bind matrix simply because it has 16 floats. On skinned LCS models, that matrix may be identity or may not carry the required bind information.
+
+### Coordinate conversion for Blender
+
+Keep the original model coordinates separate from Blender coordinates. Convert **positions, normals, frame matrices, inverse bone matrices and animation transforms** using the same axis convention.
+
+Using a change-of-basis matrix `C`, under a column-vector convention:
+
+```text
+position_blender = C × position_mdl
+normal_blender   = normal_matrix(C) × normal_mdl
+frame_blender    = C × frame_mdl × inverse(C)
+```
+
+For row-vector conventions, use the corresponding matrix order. When scale differs between axes, use the inverse-transpose of the linear part of the transform for normals and normalize the result. A reflection/handedness change can require triangle winding to be reversed.
+
+### Common skeleton problems
+
+| Problem | Check |
+|---|---|
+| Mesh appears in the wrong rest pose | Local transforms, inverse matrices and whether a transform was applied twice |
+| Arms or legs twist | Bone order, animation quaternion basis, parent hierarchy |
+| Some vertices follow the wrong bone | Packed bone slot versus frame bone ID versus bone table position |
+| Toes, jaw or face do not move | Missing bone IDs, missing frames or incorrectly shortened bone list |
+| Mesh looks correct until animation plays | Animation track mapping and source coordinate system |
+| Skinning works in Blender but not in the game | Packed weights, bone palette and exported inverse matrices |
+
+Keep helper, toe, jaw and face bones when they exist in the source. If the hierarchy changes, update every affected skinning and animation reference.
+
+---
+## 12. Manhunt 2 models
+
+### Platforms and extensions
+
+Manhunt 2 uses Leeds-related model structures, but each platform has its own geometry storage. PS2 and PSP models are commonly given the `.dff` extension despite using Leeds model data rather than ordinary RenderWare DFF. The PC version uses its own `.mdl` file structure.
+
+| Platform | Model storage | Geometry arrangement |
+|---|---|---|
+| PS2 | Leeds model data, commonly `.dff` | PS2-oriented geometry |
+| PSP | Leeds model data, commonly `.dff` | PSP-oriented geometry |
+| PC | MDL container | Indexed triangles and vertex records |
+| Wii | Leeds model data | Wii-specific geometry |
+
+The following binary tables are for **Manhunt 2 PC**, not the console models.
+
+### PC outer file header — `0x20` bytes
+
+A documented PC MDL sample begins with the bytes `4D 44 4C 00`, which spell `MDL` followed by a zero byte. The remaining outer-header fields have not all been identified.
+
+| File offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `bytes[4]` | Signature, `MDL\0` in documented PC samples |
+| `0x04` | 28 | `bytes[28]` | Other header fields; not fully identified |
+
+### PC entry-list head — file offset `0x20`
+
+The entry-list head begins immediately after the 32-byte outer header.
+
+| File offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x20` | 4 | `ptr32` | First entry-index offset / linked-list head in the documented PC layout |
+
+The model-entry list starts from this location. Its links can return to a list head rather than ending with a null pointer. Validate the returned address and stop when the known head is reached.
+
+### PC model-entry index — `0x0C` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Next entry-index record |
+| `0x04` | 4 | `u32` | Reserved or undocumented value |
+| `0x08` | 4 | `ptr32` | Current model entry |
+
+The documented index traversal uses `0x20` as its head/end marker. Treat this as the rule for that PC layout, not as a universal null-termination rule for other MDL files.
+
+### PC model-entry record — `0x24` bytes
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Root bone |
+| `0x04` | 16 | `bytes[16]` | Other fields, not fully identified |
+| `0x14` | 4 | `ptr32` | Object-list head/index |
+| `0x18` | 4 | `ptr32` | First object information record |
+| `0x1C` | 4 | `ptr32` | Last object information record |
+| `0x20` | 4 | `u32` | Other field, not fully identified |
+
+The root bone starts a named hierarchy of bones and attached objects. In this PC layout, a root bone's name can be reached from `root_bone + 0x18`. This is not the same structure as a Stories frame.
+
+### PC geometry header — `0xB4` (180) bytes
+
+Each geometry object has its own header, material list, triangle indices and vertex records.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 4 | `ptr32` | Used-texture list |
+| `0x04` | 4 | `u32` | Number of textures used |
+| `0x08` | 4 | `ptr32` | Bone data; zero if unused |
+| `0x0C` | 4 | `u32` | Unknown value |
+| `0x10` | 4 | `u32` | Usually `1` |
+| `0x14` | 12 | `bytes[12]` | Reserved/padding |
+| `0x20` | 4 | `u32` | Geometry signature, `0x0045D454` |
+| `0x24` | 4 | `u32` | Model/geometry size |
+| `0x28` | 4 | `u32` | Usually zero |
+| `0x2C` | 4 | `u32` | Number of material rows |
+| `0x30` | 4 | `u32` | Number of triangle indices |
+| `0x34` | 16 | `f32[4]` | Bounding sphere X, Y, Z and radius |
+| `0x44` | 12 | `f32[3]` | Three values, commonly `1.0`, `1.0`, `1.0` |
+| `0x50` | 4 | `u32` | Number of vertices |
+| `0x54` | 12 | `bytes[12]` | Reserved/padding |
+| `0x60` | 4 | `u32` | Size in bytes of one vertex record (**stride**) |
+| `0x64` | 44 | `bytes[44]` | Other geometry values, not fully identified |
+| `0x90` | 4 | `u32` | Vertex-format ID / attribute flags |
+| `0x94` | 32 | `bytes[32]` | Other values, not fully identified |
+
+The **vertex stride at `0x60`** determines how far to advance from one vertex to the next. Use the format ID at `0x90` to decide which attributes to read, and ensure that every attribute fits inside that stride.
+
+The triangle index count is at `0x30`, not the triangle count. For ordinary triangle lists, every group of three indices forms one face:
+
+```python
+triangle_count = index_count // 3
+```
+
+A valid ordinary triangle list has an index count divisible by three.
+
+### PC material row — `0x2C` (44) bytes
+
+Each material row describes a range of triangle indices, the assigned texture and the bounds for that material's geometry.
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 24 | `f32[6]` | Bounding box, six values |
+| `0x18` | 2 | `u16` | Number of indices used by this material |
+| `0x1A` | 2 | `u16` | Texture ID |
+| `0x1C` | 2 | `u16` | Index start/number of indices to skip; verify units for target model |
+| `0x1E` | 14 | `bytes[14]` | Other material data, not fully identified |
+
+The 44-byte Manhunt 2 PC material row is unrelated to the 32-byte Stories MDL strip descriptor. One describes **indexed triangles**; the other describes **triangle strips**.
+
+### PC triangle index array
+
+The material list is followed by triangle indices in the documented geometry arrangement. Each index is a 16-bit unsigned integer.
+
+| Entry | Size | Type | Meaning |
+|---|---:|---|---|
+| Index `0` | 2 | `u16` | Vertex used at triangle corner 0 |
+| Index `1` | 2 | `u16` | Vertex used at triangle corner 1 |
+| Index `2` | 2 | `u16` | Vertex used at triangle corner 2 |
+| Further entries | 2 each | `u16` | More triangle corners |
+
+Every index must be smaller than the model's vertex count. Material index ranges must also remain inside the full index array.
+
+### PC vertex attributes
+
+PC Manhunt 2 usually stores the attributes for one vertex together, instead of using the PS2 Stories attribute-block layout. The record can contain these fields, in this order:
+
+| Attribute | Size | Type | Meaning |
+|---|---:|---|---|
+| Position | 12 | `f32[3]` | X, Y, Z |
+| Skinning, if used | 20 | Four `f32` and four `u8` | Four weights and four bone IDs |
+| Normal | 8 | Three `s16` and 2 bytes | Packed X, Y, Z and extra bytes |
+| Vertex color | 4 | `u8[4]` | BGRA color |
+| First UV layer | 8 | `f32[2]` | U and V |
+| Second UV layer, if used | 8 | `f32[2]` | Additional UV coordinates for overlays or extra textures |
+
+Not every record contains every attribute. The field positions below show how the documented order fits together.
+
+### PC vertex without skinning — example with first UV layer
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 12 | `f32[3]` | Position |
+| `0x0C` | 8 | Packed normal | Normal X, Y, Z and two extra bytes |
+| `0x14` | 4 | BGRA | Vertex color |
+| `0x18` | 8 | `f32[2]` | UV1 |
+| `0x20` | 8 | `f32[2]` | UV2, when present |
+
+A record ending at UV1 occupies **32 bytes** by this field order; one with UV2 occupies **40 bytes**. Check the stored stride rather than assuming those sizes for every mesh.
+
+### PC vertex with skinning — example with first UV layer
+
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 12 | `f32[3]` | Position |
+| `0x0C` | 16 | `f32[4]` | Four skin weights |
+| `0x1C` | 4 | `u8[4]` | Four bone IDs |
+| `0x20` | 8 | Packed normal | Normal X, Y, Z and two extra bytes |
+| `0x28` | 4 | BGRA | Vertex color |
+| `0x2C` | 8 | `f32[2]` | UV1 |
+| `0x34` | 8 | `f32[2]` | UV2, when present |
+
+This field order requires **52 bytes** through UV1, or **60 bytes** through UV2. Use the geometry header's stride to confirm each model's actual record length.
+
+### PC vertex-format IDs
+
+The following IDs identify common sets of vertex attributes. They are useful when interpreting the vertex-format field at geometry `+0x90`.
+
+| Format ID | Attributes | Bytes occupied by the field layouts above |
+|---|---|---:|
+| `0x52` | Position, normal, BGRA | 24 |
+| `0x152` | Position, normal, BGRA, UV1 | 32 |
+| `0x252` | Position, normal, BGRA, UV1, UV2 | 40 |
+| `0x115E` | Position, skin weights/IDs, normal, BGRA, UV1 | 52 |
+| `0x125E` | Position, skin weights/IDs, normal, BGRA, UV1, UV2 | 60 |
+
+These numbers describe the span occupied by the field layouts shown here; the actual vertex stride remains the value written at `+0x60`. Keep any additional bytes in the stored records.
+
+The documented IDs can also be examined through:
+
+```python
+format_group = vertex_format_id >> 8
 uv_layer_hint = format_group & 0x0F
 has_skinning_hint = (format_group & 0x10) != 0
-These are hints for documented IDs, not a complete decoder for unknown format values.
-PC packed normals
-The described packed-normal record is eight bytes:
-+0x00  s16: X
-+0x02  s16: Y
-+0x04  s16: Z
-+0x06  2b: padding / unknown
-The documented conversion is:
-normal = (signed_x, signed_y, signed_z) / 32768.0
-Renormalise the resulting vector for rendering if required; preserve the packed original bytes for round trips. This is different from PS2 Stories' s8 normals, so do not share an unconditional normal decoder between the two systems.
-PC materials, textures and second UVs
-The 44-byte per-material row describes a range of triangle indices, a material/texture identifier and a bounding box. It is not the same as Stories' 32-byte strip descriptor. A second UV set must remain a separate set of per-corner UVs in editing tools; merging UV1 and UV2 can lose overlay mapping.
-Model-to-model round-trip checks
-PC MH2 exporters should compare original and rebuilt records at several levels:
-1. File entry list: same model names and number of entries unless deliberately changed.
-2. Object list: same attachment nodes and mesh-object count.
-3. Bones: same hierarchy and mappings for unchanged armatures.
-4. Geometry: vertex/index count and stride consistent with the written format ID.
-5. Materials: every material range inside the index array; no dropped UV2 data.
-6. Texture names and IDs: all references resolve to the intended resources.
-7. Validation: reimport the rebuilt model in a separate reader or game runtime, not only the code that wrote it.
-A smaller output file is not automatically an error—it can reflect padding or different encodings—but a large size difference accompanied by missing fields, changed vertex stride, fewer bones, dropped UV2, or altered object lists is a useful sign of incomplete reconstruction.
-Recommended importer workflow
-A working MDL importer should preserve the relationship among the file container, engine objects and geometry payload rather than treating a file as a bag of vertex coordinates.
-Step 1 — Identify and check the container
-Read a small header without dereferencing pointers. Record the input's game, platform, class and exact size. Check all count/offset fields against the file boundary using checked integer arithmetic. Reject truncated inputs with a useful diagnostic; do not scan every zero-filled region hoping to locate something plausible.
-Step 2 — Build an object graph
-Resolve the model-class header and obtain its root clump/atomic(s). Traverse the frame hierarchy using an explicit stack and a visited-pointer set. Traverse both frame-owned and clump-owned atomic lists, checking backlink consistency and list sentinels. For vehicles, separately traverse extras. For ped/cutscene objects, keep a stable map between frame addresses, bone IDs and skin palette slots.
-Step 3 — Decode materials and textures
-Identify whether a pointer reaches an engine material object, standard MDL strip descriptor, WRLD material row, or MH2 PC material range. Resolve associated texture references using the correct kind of identifier (name, list index, hash or platform-specific texture ID). Report missing textures without discarding geometry or silently assigning an unrelated texture.
-Step 4 — Decode geometry by platform
-For PS2 Stories, read the proper strip packet and each declared vertex-attribute block. For PSP, select the PSP-specific layout. For WRLD, use its compact material rows and stream lengths. For MH2 PC, read the object header, index array and interleaved vertex data using the verified stride. Retain both the original byte representation and decoded model-space values where practical.
-Step 5 — Reconstruct transforms and skinning
-Construct the frame hierarchy in source space, then apply a single consistent coordinate-space conversion to positions, normals, frame transforms, inverse bind matrices, and animation. Validate bind-pose reconstruction before applying animation. A guessed bone mapping should never overwrite the original model's bone IDs.
-Step 6 — Validate the imported object
-Check counts and bounds, then inspect UV seams, two-sided materials, frame ownership, detachable vehicle parts, bone movement and the correct texture resources. Produce explicit diagnostics for unsupported records. Retain unknown bytes if an export path is offered.
-Reader limits
-A “preview” importer that only shows a mesh is not necessarily a correct rebuilding importer. Export parity requires the full pointer graph, material assignments, texture identifiers, skin palette, bounds, class-specific data, and relevant geometry commands—not merely enough information to draw triangles.
-Rebuilding and exporting MDL
-Structures that must be regenerated
-Changed property	What else must be updated
-Vertex count / topology	Strip counts, attribute counts, indices, offsets, bounds, model size, geometry-size declarations
-UVs or vertex colors	Encoded attributes, strip layout and packet alignment; sometimes vertex splitting at seams
-Materials or textures	Strip-to-material assignments, texture list and name/ID records, material counts, pointers
-Frame transforms / hierarchy	Parent/child/sibling links, local/global transforms, frame names/IDs when modified
-Bone order or skinning	Bone slots, inverse bind matrices, palette/parameter structures, skin blocks, animation mappings
-Added/removed atomics	Both atomic lists, frame ownership, clump ownership, extras and render-method references
-Moved or resized records	All affected pointer sites, relocation entries, offsets, padding, lengths and alignment
+```
 
+Those bits are useful for the listed IDs, but they do not completely describe unknown PC vertex formats.
 
-Preserve byte-identical fields when possible
-For undocumented fields, raw-byte retention is a feature. If the user edits only a mesh's UVs, the exporter should not overwrite unknown node flags, material values, method IDs, original names, or bone parameters with zeroes. This is particularly important for cutscene objects, animated peds and vehicle detachable parts.
+### PC normal record — `0x08` bytes
 
-A practical rebuild may proceed in two phases:
-Phase A: prepare object graph and encoded payloads
-    choose platform-specific layouts
-    preserve existing unknown records
-    determine all array lengths, alignments and packet sizes
-    allocate records and assign new file offsets
+| Offset | Size | Type | Field |
+|---|---:|---|---|
+| `0x00` | 2 | `s16` | X |
+| `0x02` | 2 | `s16` | Y |
+| `0x04` | 2 | `s16` | Z |
+| `0x06` | 2 | `bytes[2]` | Reserved/extra value |
 
-Phase B: write and fix up references
-    write record bytes and payloads
-    write internal pointers and list links
-    emit relocation entries for pointer-bearing fields
-    write final header sizes/counts
-    reparse and validate the finished binary
-Keep a table such as (original_offset, new_offset, record_type) while rebuilding. That allows original cross-references and unknown pointer sites to be remapped consistently. Do not treat every 32-bit word that resembles an offset as a pointer; use the original relocation declarations and identified structure fields.
-Vertex encoding and quantisation
-For the documented Stories coordinate representation:
-source = (decoded_position - translation) / scale * 32768.0
-packed_s16 = round(source), with an explicitly checked signed-16-bit range
-A real exporter must handle zero or tiny scale components, recompute bounds, use a consistent rounding rule, and verify that decoded positions remain within an acceptable error tolerance. Clamping every out-of-range coordinate without a warning silently distorts the mesh; adjust the scale/translation encoding when the format permits it.
+```text
+normal = (stored_X, stored_Y, stored_Z) / 32768.0
+```
 
-For normals, check the target packed range and restore the correct source handedness. For UVs, respect the exact variant's multiplier and quantisation convention. For 5551 prelight, do not confuse a one-bit alpha channel with eight-bit alpha. For skin weights, preserve the supported 16-bit representation and ensure the engine-visible weights remain valid.
-Why identical file size is not enough
-An export matching the original byte count can still have broken pointers, strips, or bone indices. Conversely, an export with different padding can be valid if the loader accepts it and every record is correctly updated. Use semantic validation and binary comparison for unmodified model parts; treat size as one diagnostic, not the sole success criterion.
-Validation and troubleshooting
-Symptom	Likely first check	Why it matters
-Model completely missing	Signature, class header, relocation sites, top-level clump/atomic pointer	Geometry may never be reached
-Single mesh part missing	Both atomic-list cycles and source geometry pointer	List nodes may be linked to wrong parent
-Geometry explodes or appears enormous	Signedness, s16 scale/translation, vertex count, byte order	Quantised positions decoded incorrectly
-UVs shifted/tiling unexpectedly	MDL versus WRLD UV divisor and material multiplier	Different containers can use different UV rules
-Every other strip face disappears	Strip parity, winding, backface-culling flag	Face orientation mismatches the renderer
-Wrong colors or solid black	5551 channel order/alpha, BGRA versus RGBA	Console variants differ
-All textures missing	Texture-list index versus WRLD ID/hash; correct CHK/XTX/TEX	Image data is usually external
-Vehicle extras invisible	Extras array not traversed or wrong recolor material references	Extras are outside normal clump cycle
-Wheel or door is in the wrong place	Wrong vehicle node IDs or frame basis	LCS and VCS use different ID tables
-Ped in T-pose	Bind matrices, bone parameters, animation track association	Hierarchy alone is insufficient
-Two stray bones / incorrect bone weights	Frame ID versus palette slot versus source index	IDs are not interchangeable indices
-Ped twists or appears upside down	Double-applied transforms, wrong basis/handedness	Mesh, skeleton, animation must share coordinates
-MH2 PC object corruption	Wrong +0x60 stride, index count or +0x90 format	Published size examples conflict
-MH2 PC file unexpectedly small	Missing entry/object/material/UV2/skin data	Rebuilder may have dropped records
-File opens in editor, fails in game	Relocation, method table, alignment, unknown fields overwritten	Previewing does not validate runtime parity
+The PC normal record uses signed 16-bit components, unlike Stories PS2 normals, which use signed 8-bit components. Normalize the resulting vector for display where needed, but preserve the original packed values for export.
 
+### Second UV layer and overlays
 
-Suggested validation report
-An importer/exporter can emit one record per object containing: source game/platform, container size, class, pointer count and invalid pointer sites, clump/frame/atomic totals, material/texture counts, strip/vertex/index totals, skin influences, known/unknown geometry commands, and round-trip differences. Keep offsets and raw words in diagnostic output. A plain “failed to read MDL” error is rarely useful for reverse engineering.
-Acceptance tests for a rebuilt file
-- Import the untouched original and record all identified structures.
-- Export without edits, then reimport the result. The structure graph, mesh and IDs should remain equivalent.
-- Edit one UV island, one vertex color, and one mesh part independently; verify the same counts and that unrelated records stay intact.
-- Repeat with an LCS simple object, a VCS vehicle (including an extra/dummy), a standard ped with skinning, and a cutscene ped.
-- Repeat separately for PS2, PSP, MH2 PC and other supported variants; passing a PS2 test is not evidence of PSP compatibility.
-- When possible, test the rebuilt asset in the target game or runtime, including animation, rendering, collisions and material behavior.
-Header-inspection example (Python)
-The following read-only program inspects an extracted Stories ldm header, validates table placement under a stated local-file-offset assumption, and prints the raw values. It does not claim to recognise every game variant or resolve the relocated scene graph. It does not modify or write the input.
+Some Manhunt 2 PC models carry a second UV layer for additional effects, including blood or body overlays. Keep UV1 and UV2 separate when importing. If the geometry is edited and exported, both sets must continue to match the same vertex indices and material ranges.
+
+---
+
+## 13. Importing and exporting
+
+### Importing an MDL
+
+1. Identify the **game and platform**. Confirm the file header before applying any structure offsets.
+2. Read the model header appropriate for the **model type**: static object, vehicle, ped or cutscene object.
+3. Resolve the model's pointers and read its **clump, frames and atomics**. Watch for links that point to fields inside another structure rather than the structure's start.
+4. Read the **geometry header**. Use the correct material size and geometry format for that game and platform.
+5. Decode the **vertex positions, UVs, colors, normals and bone influences** that the geometry actually contains.
+6. Find the correct **texture resources**. A texture name or ID is not itself the image pixels.
+7. Build the **frame hierarchy and skinning**, using the stored bone IDs and inverse matrices.
+8. Validate face winding, UV placement, materials, dummy positions, rest pose and animation playback.
+
+### Exporting an MDL
+
+An exporter must rebuild the file's binary structures, not just save the visible mesh. The following data must remain connected:
+
+| Data | What must be written correctly |
+|---|---|
+| File header | Sizes, counts and table locations |
+| Relocation table | Every pointer field that needs relocation |
+| Model header | Correct class and its pointers |
+| Clump and frames | Root, parent, child and sibling links |
+| Atomics | Frame links, clump links, geometry and rendering method |
+| Materials | Correct row size, texture IDs, strip counts or index ranges |
+| Vertex data | Correct packing, scaling, stride and alignment |
+| Vehicle data | Extras, part IDs and color-material pointers |
+| Ped data | Bone IDs, matrices, skin weights and bone references |
+| Unidentified fields | Original values when they are not being intentionally changed |
+
+For quantized PS2 positions, invert the original coordinate equation to produce signed 16-bit values:
+
+```python
+stored = round((position - translation) * 32768.0 / scale)
+stored = max(-32768, min(32767, stored))
+```
+
+A zero scale requires special handling; do not divide by zero. After packing, decode the stored value again and check whether its rounding error is acceptable.
+
+For packed normals, apply the target game's normal encoding after converting back to the game's coordinate system. For colors, use RGBA5551 or BGRA as required. For skinning, keep bone slots and influence weights matched to the exported bone table.
+
+### Checking the exported model
+
+| Check | What to verify |
+|---|---|
+| **Header** | Declared sizes do not exceed the file |
+| **Pointers** | All required references lead to valid structures |
+| **Lists** | Forward and backward atomic links agree; no unintended loops |
+| **Geometry** | Every buffer and material range fits in the file |
+| **Faces** | Triangle-strip winding and triangle indices are valid |
+| **Textures** | All intended material textures resolve correctly |
+| **Vehicle parts** | Wheels, doors, extras and color materials remain assigned |
+| **Ped bones** | Full skeleton, skin table and inverse matrices remain consistent |
+| **Unchanged data** | Fields outside an edit remain intact where possible |
+| **Game loading** | Asset works in the target game, including rendering and animation |
+
+A matching file size alone does not prove that a rebuilt model is correct. Likewise, a different file size is not automatically a problem if the binary structures and resources are complete. Check the actual contents and model behavior.
+
+### Problems and their causes
+
+| Problem | Likely place to check |
+|---|---|
+| Model is missing an entire mesh part | Atomic list, geometry pointer or model header |
+| Model appears enormous or broken apart | Vertex signedness, scale/translation or wrong vertex count |
+| Faces disappear depending on viewing angle | Triangle-strip winding or culling flag |
+| UVs are stretched or shifted | Byte scale and material UV multipliers |
+| Model has wrong vertex colors | RGBA5551 versus BGRA or channel order |
+| Textures do not appear | Texture index versus texture ID/hash; missing CHK/XTX/TEX resource |
+| Vehicle extras do not appear | Extra-atomic pointer array |
+| Door, wheel or bumper is misplaced | Wrong game's vehicle node-ID table or frame transform |
+| Ped has additional or missing bones | Frame hierarchy, model-specific bones and bone palette |
+| Ped is twisted in an animation | Coordinate conversion, bind matrices or animation channel order |
+| Manhunt 2 PC model has broken geometry | Vertex stride, format ID, index buffer or material index ranges |
+| Model imports but does not load in game | File header, pointer relocations, rendering methods or missing data |
+
+### Reading a Stories MDL header with Python
+
+The following standalone script reads the 32-byte Stories header and prints the stored values. It only reads the input file; it does not modify it, and it does not assume that every pointer is a plain file offset.
+
+```python
 import argparse
 import struct
 from pathlib import Path
@@ -1232,1530 +1281,115 @@ from pathlib import Path
 
 def read_u16(data, offset):
     if offset < 0 or offset + 2 > len(data):
-        raise ValueError(f"u16 exceeds file boundary at 0x{offset:X}")
+        raise ValueError(f"16-bit field outside file at 0x{offset:X}")
     return struct.unpack_from("<H", data, offset)[0]
 
 
 def read_u32(data, offset):
     if offset < 0 or offset + 4 > len(data):
-        raise ValueError(f"u32 exceeds file boundary at 0x{offset:X}")
+        raise ValueError(f"32-bit field outside file at 0x{offset:X}")
     return struct.unpack_from("<I", data, offset)[0]
 
 
-def inspect_stories_header(data):
+def inspect_mdl_header(file_path):
+    data = file_path.read_bytes()
     if len(data) < 0x20:
-        raise ValueError("File is shorter than a Stories MDL header (0x20 bytes)")
+        raise ValueError("File is smaller than the 32-byte MDL header")
 
     signature = data[0x00:0x04]
-    reserved = read_u32(data, 0x04)
-    dump_size = read_u32(data, 0x08)
-    data_size = read_u32(data, 0x0C)
-    relocation_value = read_u32(data, 0x10)
-    relocation_count = read_u32(data, 0x14)
-    methods_value = read_u32(data, 0x18)
-    virtual_method_count = read_u16(data, 0x1C)
-    render_method_count = read_u16(data, 0x1E)
+    fields = [
+        ("Reserved", 0x04, read_u32),
+        ("Dump size", 0x08, read_u32),
+        ("Data size", 0x0C, read_u32),
+        ("Relocation table", 0x10, read_u32),
+        ("Relocation count", 0x14, read_u32),
+        ("Method table", 0x18, read_u32),
+        ("Virtual method count", 0x1C, read_u16),
+        ("Rendering method count", 0x1E, read_u16),
+    ]
 
-    print(f"File bytes:           {len(data)}")
-    print(f"Raw signature:        {signature!r} / {signature.hex(' ')}")
-    print(f"Reserved:             0x{reserved:08X}")
-    print(f"Declared dump size:   {dump_size} (0x{dump_size:X})")
-    print(f"Declared data size:   {data_size} (0x{data_size:X})")
-    print(f"Relocation value:     0x{relocation_value:08X}")
-    print(f"Relocation count:     {relocation_count}")
-    print(f"Methods value:        0x{methods_value:08X}")
-    print(f"Virtual methods:      {virtual_method_count}")
-    print(f"Rendering methods:    {render_method_count}")
+    print(f"File: {file_path.name}")
+    print(f"Actual file size: {len(data)} bytes")
+    print(f"Signature bytes: {signature.hex(' ').upper()}")
 
-    if dump_size != len(data):
-        print("Note: declared dump size differs from extracted file length")
+    for field_name, offset, reader in fields:
+        value = reader(data, offset)
+        print(f"0x{offset:02X}  {field_name}: {value} (0x{value:X})")
 
-    if relocation_value < len(data) and relocation_count <= len(data) // 4:
-        table_end = relocation_value + relocation_count * 4
-        if table_end <= len(data):
-            print(f"Relocation table candidate: 0x{relocation_value:X}..0x{table_end:X}")
-        else:
-            print("Relocation table candidate exceeds the file")
-    else:
-        print("Relocation value is not a plain file offset under this assumption")
-
-    if methods_value >= len(data):
-        print("Methods value is not a plain file offset under this assumption")
+    declared_size = read_u32(data, 0x08)
+    if declared_size != len(data):
+        print("Declared file size differs from the extracted file length")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Inspect a Stories MDL header")
-    parser.add_argument("mdl_file", type=Path, help="Path to the extracted MDL file")
+    parser = argparse.ArgumentParser(description="Read an LCS/VCS MDL file header")
+    parser.add_argument("mdl_file", type=Path, help="Path to an extracted MDL file")
     arguments = parser.parse_args()
-
-    data = arguments.mdl_file.read_bytes()
-    inspect_stories_header(data)
+    inspect_mdl_header(arguments.mdl_file)
 
 
 if __name__ == "__main__":
     main()
-Run it with python mdl_header_inspector.py your_model.mdl after saving the fenced code as mdl_header_inspector.py. The signature is deliberately printed as raw bytes rather than forced into an assumed casing, and the relocation-table range is explicitly labelled a candidate because not all pointer-base conventions are established here.
-Related Leeds formats
-The surrounding file set changes by game and platform. Common Leeds-family extensions include:
-Extension	Use
-.mdl	Stories/Chinatown Wars model data and Leeds-derived model records
-.dff	Manhunt 2 PS2/PSP model files; Leeds-derived, not ordinary RenderWare DFF
-.wrld	Stories streamed world/model geometry
-.lvz	Stories streamed world/level archive data
-.wbl	Chinatown Wars world/block data
-.bsp	Leeds-family world/scene data on supported titles/platforms
-.chk, .xtx, .tex	Leeds texture containers, game/platform dependent
-.anim	Leeds animation clips
-.col2	Collision data
-.dtz	Stories runtime-data archive containing model/resource metadata and embedded objects
-.img, .dir	Archive/index pair used by GTA titles
-.scm	GTA mission/script bytecode
-.gxt	Text/localization database
-
-
-.anim
-.at3
-.cam
-.chk / .xtx
-.col2
-.cut
-.dtz
-.ifp
-.img / .dir
-.irx
-.gxt
-.lvz
-.mdl
-.pss
-.raw / .sdt
-.scm
-.vb
-.wrld
-Related tools and research programs include:
-Apache
-Console Texture Explorer
-GTA Stories IMG Tool
-GTA Stories Texture Viewer
-GTA Stories Texture Explorer
-GTA Stories RAW Editor
-GXT Editor
-JPCSP
-MDL importer
-MF Audio
-PCSX2
-PPSSPP
-Stories WRLD Tool
-GTA Stories Map Converter v1.0
-UMD Gen
-YAIE
-Undocumented fields
-The following areas need additional byte-level samples and independently verified tests. A field marked unknown is not automatically padding, zero, or safe to discard.
-Area	What remains to establish	Useful evidence
-Stories relocation	Exact pointer-site entry width/base and loading adjustments for each build	Raw header, relocation table, loader disassembly or a round-trip sample
-Stories method table	Full method entry structure and rendering-method ID meanings	Atomics with known render behavior, method-table values
-PSP geometry	Complete per-class vertex declarations and byte layout	PSP simple/ped/vehicle/cutscene file pairs and decoded screenshots
-Geometry flags	Complete bit meanings and how they select attributes	Same model across builds and controlled single-bit changes
-PS2 command packets	Full command semantics, alignment and unusual block ordering	Raw aligned packet dumps plus an independent decoder
-PS2 skinning	Reserved influence byte meaning, palette relationship, use of 16-bit weight encoding across all models	Unmodified ped bytes, known weights and frame palette
-Bone parameters	Full per-bone record layout and inverse-bind linkage	Matched skeleton/ANIM samples
-Frame semantics	Meaning of all second matrices in every model class	Static, ped and cutscene reference models
-Vehicle / cutscene flags	All detachable-part, hierarchy and render flags	Same part in multiple states and retail behavior
-CTW	CTW PSP/DS MDL/WBL variants and model/texture mappings	Extracted matching archive and rendered reference
-MH2 PC vertex strides	Published format-ID stride contradictions	Actual geometry buffers with +0x60 and +0x90 values
-MH2 PS2/PSP/Wii	Complete console model record structures and packing	Paired original models per platform
-WRLD / LVZ	All material-size variations and exact culling/strip-size semantics	World sectors with verifiable strip boundaries
-DTZ	Embedded object boundaries and pointer/resource mapping	Container entry plus extracted object data
-
-
-How to contribute a verified field
-For a new structure or a correction, provide game, platform, model class, byte offset, field width, endian, a raw hex sample, the decoded value, and a repeatable validation test. For an inferred field, explain the alternative interpretations and why the proposed one fits the sample. A patch that works on one ped or one vehicle is useful evidence, but should not be promoted to a universal format rule until tested more broadly.
-Sources, research history and further reading
-This article consolidates the previous [BLeeds MDL wiki](https://github.com/spicybung/BLeeds/wiki/MDL) notes and extends them with cross-checks and explicit cautions about incomplete or internally inconsistent layouts. Specific technical references:
-- BLeeds MDL wiki — original Leeds MDL documentation; this revision preserves its primary offsets and scope while reorganising and correcting selected sections.
-- [AK-73 / Alex's PS2 Stories MDL importer (source)](https://github.com/spicybung/MDL_importer) — early LCS/VCS PS2 importer; includes section markers, frame traversal, strip parsing, bone-ID arrays and the historical packed-weight decoder.
-- [AK-73's original importer release](https://libertycity.net/files/gta-liberty-city-stories/48613-mdl-importer-for-3ds-max.html) — historical description of supported PS2 importing and its limitations.
-- [Grand Theft Wiki — Leeds Engine](https://www.grandtheftwiki.com/Leeds_Engine) — RenderWare-to-Rsl object relationships and the Stories relocated-file design.
-- [Manhunt 2 MDL Format — technical specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) — MH2 PC entry index, bone records, material/geometry headers and known vertex-format IDs. Note: its nominal vertex-size table and some field-offset tables disagree; this page does not hide that discrepancy.
-- [Manhunt Wiki — MDL](https://manhuntgame.fandom.com/wiki/MDL) — PC MH2 model-file locations, examples and tool references.
-- [MDL Viewer 0.2.3 (PSP Stories)](https://libertycity.net/files/gta-vice-city-stories/227199-mdl-viewer-0.2.3-public.html) — additional evidence of practical PSP VCS simple-object viewing and stated limitations for other model classes.
-Research credit: J-Fox (early PSP work), AK-73/Alex (PS2 importer and format research), and the GTA Stories, Manhunt and broader modding communities who have preserved format information and tools. Attribution to research does not imply endorsement of unverified byte interpretations.<html>
-<body>
-<!--StartFragment--><h1>MDL</h1><p><strong>MDL</strong> is a Rockstar Leeds-family model format used in <strong>Grand Theft Auto: Liberty City Stories (LCS)</strong>, <strong>Grand Theft Auto: Vice City Stories (VCS)</strong>, and related model systems found in <strong>Grand Theft Auto: Chinatown Wars (CTW)</strong> and <strong>Manhunt 2 (MH2)</strong>. The name covers <strong>several related but binary-incompatible layouts</strong> rather than one universal file specification.</p><p>The best-documented Stories variants are relocatable, compacted runtime objects. They contain pointers and linked structures for frames, atomics, clumps, textures, geometry and—in skinned models—bone data. Unlike a conventional model file containing only a list of meshes, a Stories MDL is close to the scene objects used by the Leeds renderer.</p><p><strong>Do not identify a model solely by its <code dir="ltr">.mdl</code> extension.</strong> LCS/VCS on PS2 and PSP, MH2 on PC, and MH2's console <code dir="ltr">.dff</code> files need different readers. WRLD/LVZ geometry is documented here because it shares Leeds concepts and some decoding rules; <strong>a WRLD record is not a standard MDL material or geometry record</strong>.</p><p>The name is unrelated to Quake, GoldSrc, Source, or other formats also called MDL. The Leeds scene graph is RenderWare-derived, but its platform geometry and relocated binary records differ from an ordinary RenderWare DFF. This page uses the familiar names <em>clump</em>, <em>frame</em>, and <em>atomic</em> alongside their related <code dir="ltr">Rsl</code> terminology.</p><blockquote><p><strong>Research note:</strong> Exact layouts are specified below where they are available. Unknown fields, uncertain pointer bases, console variations, and suspected semantics are explicitly distinguished from documented observations. No unknown byte should be rewritten merely because an importer does not use it.</p></blockquote><h2>Contents</h2><ol start="1"><li><a href="#scope-terminology-and-research-status"><span><span>Scope, terminology and research status</span></span></a></li><li><a href="#platform-and-game-coverage"><span><span>Platform and game coverage</span></span></a></li><li><a href="#binary-layout-conventions"><span><span>Binary layout conventions</span></span></a></li><li><a href="#identification-and-structure-size-reference"><span><span>Identification and structure-size reference</span></span></a></li><li><a href="#binary-breakdown"><span><span>Binary breakdown</span></span></a></li><li><a href="#per-game-notes"><span><span>Per-game notes</span></span></a></li><li><a href="#general-information"><span><span>General information</span></span></a></li><li><a href="#high-level-structure"><span><span>High-level structure</span></span></a></li><li><a href="#object-relationships-and-linked-lists"><span><span>Object relationships and linked lists</span></span></a></li><li><a href="#dump-container-header"><span><span>Dump-container header</span></span></a></li><li><a href="#pointer-relocation-and-method-tables"><span><span>Pointer relocation and method tables</span></span></a></li><li><a href="#relocation-reading-validating-rebuilding"><span><span>Relocation: reading, validating, rebuilding</span></span></a></li><li><a href="#model-class-headers"><span><span>Model-class headers</span></span></a></li><li><a href="#clump-structure"><span><span>Clump structure</span></span></a></li><li><a href="#frame-structure"><span><span>Frame structure</span></span></a></li><li><a href="#atomic-structure"><span><span>Atomic structure</span></span></a></li><li><a href="#texture-list-structure"><span><span>Texture list structure</span></span></a></li><li><a href="#geometry-header"><span><span>Geometry header</span></span></a></li><li><a href="#material-list"><span><span>Material list</span></span></a></li><li><a href="#geometry-layout"><span><span>Geometry layout</span></span></a></li><li><a href="#triangle-strips-winding-and-degenerates"><span><span>Triangle strips, winding and degenerates</span></span></a></li><li><a href="#skinning-and-animation-related-data"><span><span>Skinning and animation-related data</span></span></a></li><li><a href="#coordinate-and-matrix-notes"><span><span>Coordinate and matrix notes</span></span></a></li><li><a href="#manhunt-2-mdl-version"><span><span>Manhunt 2 MDL version</span></span></a></li><li><a href="#recommended-importer-workflow"><span><span>Recommended importer workflow</span></span></a></li><li><a href="#rebuilding-and-exporting-mdl"><span><span>Rebuilding and exporting MDL</span></span></a></li><li><a href="#validation-and-troubleshooting"><span><span>Validation and troubleshooting</span></span></a></li><li><a href="#header-inspection-example-python"><span><span>Header-inspection example (Python)</span></span></a></li><li><a href="#related-leeds-formats"><span><span>Related Leeds formats</span></span></a></li><li><a href="#undocumented-fields"><span><span>Undocumented fields</span></span></a></li><li><a href="#sources-research-history-and-further-reading"><span><span>Sources, research history and further reading</span></span></a></li></ol><h2>Scope, terminology and research status</h2><p>This page is a <strong>binary-format reference</strong> intended for hex inspection, extraction, import/export tools, and verification against original game assets. It covers the known Stories <code dir="ltr">ldm</code> dump container and object structures, selected compact world geometry, and the PC Manhunt 2 indexed model records. It does <strong>not</strong> claim a complete specification for CTW, MH2 Wii, every PSP model class, or every renderer method.</p><h3>Status labels</h3><div><div><div>
-Label | Meaning
--- | --
-Documented | Field location or representation appears in the supplied research and/or existing importer code.
-Cross-checked | Supported by original importer code or another published technical reference, where cited. Binary-sample validation may still be pending.
-Inferred | Follows from related fields, byte arithmetic, or generic data-structure behavior; still requires a model sample to verify.
-Unknown | Preserve the original value or bytes when modifying a file.
-
-</div></div></div><h3>How to contribute a verified field</h3><p>For a new structure or a correction, provide <strong>game, platform, model class, byte offset, field width, endian, a raw hex sample, the decoded value, and a repeatable validation test</strong>. For an inferred field, explain the alternative interpretations and why the proposed one fits the sample. A patch that works on one ped or one vehicle is useful evidence, but should not be promoted to a universal format rule until tested more broadly.</p><h2>Sources, research history and further reading</h2><p>This article consolidates the previous BLeeds MDL wiki notes and extends them with cross-checks and explicit cautions about incomplete or internally inconsistent layouts. Specific technical references:</p><ul><li><a href="https://github.com/spicybung/BLeeds/wiki/MDL"><span><span>BLeeds MDL wiki</span></span></a> — original Leeds MDL documentation; this revision preserves its primary offsets and scope while reorganising and correcting selected sections.</li><li><a href="https://github.com/spicybung/MDL_importer"><span><span>AK-73 / Alex's PS2 Stories MDL importer (source)</span></span></a> — early LCS/VCS PS2 importer; includes section markers, frame traversal, strip parsing, bone-ID arrays and the historical packed-weight decoder.</li><li><a href="https://libertycity.net/files/gta-liberty-city-stories/48613-mdl-importer-for-3ds-max.html"><span><span>AK-73's original importer release</span></span></a> — historical description of supported PS2 importing and its limitations.</li><li><a href="https://www.grandtheftwiki.com/Leeds_Engine"><span><span>Grand Theft Wiki — Leeds Engine</span></span></a> — RenderWare-to-Rsl object relationships and the Stories relocated-file design.</li><li><a href="https://sor3nt.github.io/MH2_MDL_Format_Documentation.html"><span><span>Manhunt 2 MDL Format — technical specification</span></span></a> — MH2 PC entry index, bone records, material/geometry headers and known vertex-format IDs. <strong>Note:</strong> its nominal vertex-size table and some field-offset tables disagree; this page does not hide that discrepancy.</li><li><a href="https://manhuntgame.fandom.com/wiki/MDL"><span><span>Manhunt Wiki — MDL</span></span></a> — PC MH2 model-file locations, examples and tool references.</li><li><a href="https://libertycity.net/files/gta-vice-city-stories/227199-mdl-viewer-0.2.3-public.html"><span><span>MDL Viewer 0.2.3 (PSP Stories)</span></span></a> — additional evidence of practical PSP VCS simple-object viewing and stated limitations for other model classes.</li></ul><p><strong>Research credit:</strong> J-Fox (early PSP work), AK-73/Alex (PS2 importer and format research), and the GTA Stories, Manhunt and broader modding communities who have preserved format information and tools. Attribution to research does not imply endorsement of unverified byte interpretations.</p><!--EndFragment-->
-</body>
-</html>MDL
-MDL is a Rockstar Leeds-family model format used in Grand Theft Auto: Liberty City Stories (LCS), Grand Theft Auto: Vice City Stories (VCS), and related model systems found in Grand Theft Auto: Chinatown Wars (CTW) and Manhunt 2 (MH2). The name covers several related but binary-incompatible layouts rather than one universal file specification.
-
-The best-documented Stories variants are relocatable, compacted runtime objects. They contain pointers and linked structures for frames, atomics, clumps, textures, geometry and—in skinned models—bone data. Unlike a conventional model file containing only a list of meshes, a Stories MDL is close to the scene objects used by the Leeds renderer.
-
-Do not identify a model solely by its .mdl extension. LCS/VCS on PS2 and PSP, MH2 on PC, and MH2's console .dff files need different readers. WRLD/LVZ geometry is documented here because it shares Leeds concepts and some decoding rules; a WRLD record is not a standard MDL material or geometry record.
-
-The name is unrelated to Quake, GoldSrc, Source, or other formats also called MDL. The Leeds scene graph is RenderWare-derived, but its platform geometry and relocated binary records differ from an ordinary RenderWare DFF. This page uses the familiar names clump, frame, and atomic alongside their related Rsl terminology.
-Research note: Exact layouts are specified below where they are available. Unknown fields, uncertain pointer bases, console variations, and suspected semantics are explicitly distinguished from documented observations. No unknown byte should be rewritten merely because an importer does not use it.
-
-Contents
-1. [Scope, terminology and research status](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#scope-terminology-and-research-status)
-2. [Platform and game coverage](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#platform-and-game-coverage)
-3. [Binary layout conventions](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#binary-layout-conventions)
-4. [Identification and structure-size reference](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#identification-and-structure-size-reference)
-5. [Binary breakdown](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#binary-breakdown)
-6. [Per-game notes](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#per-game-notes)
-7. [General information](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#general-information)
-8. [High-level structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#high-level-structure)
-9. [Object relationships and linked lists](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#object-relationships-and-linked-lists)
-10. [Dump-container header](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#dump-container-header)
-11. [Pointer relocation and method tables](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#pointer-relocation-and-method-tables)
-12. [Relocation: reading, validating, rebuilding](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#relocation-reading-validating-rebuilding)
-13. [Model-class headers](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#model-class-headers)
-14. [Clump structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#clump-structure)
-15. [Frame structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#frame-structure)
-16. [Atomic structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#atomic-structure)
-17. [Texture list structure](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#texture-list-structure)
-18. [Geometry header](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#geometry-header)
-19. [Material list](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#material-list)
-20. [Geometry layout](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#geometry-layout)
-21. [Triangle strips, winding and degenerates](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#triangle-strips-winding-and-degenerates)
-22. [Skinning and animation-related data](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#skinning-and-animation-related-data)
-23. [Coordinate and matrix notes](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#coordinate-and-matrix-notes)
-24. [Manhunt 2 MDL version](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#manhunt-2-mdl-version)
-25. [Recommended importer workflow](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#recommended-importer-workflow)
-26. [Rebuilding and exporting MDL](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#rebuilding-and-exporting-mdl)
-27. [Validation and troubleshooting](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#validation-and-troubleshooting)
-28. [Header-inspection example (Python)](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#header-inspection-example-python)
-29. [Related Leeds formats](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#related-leeds-formats)
-30. [Undocumented fields](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#undocumented-fields)
-31. [Sources, research history and further reading](https://github.com/spicybung/BLeeds/wiki/MDL/_edit#sources-research-history-and-further-reading)
-Scope, terminology and research status
-This page is a binary-format reference intended for hex inspection, extraction, import/export tools, and verification against original game assets. It covers the known Stories ldm dump container and object structures, selected compact world geometry, and the PC Manhunt 2 indexed model records. It does not claim a complete specification for CTW, MH2 Wii, every PSP model class, or every renderer method.
-Status labels
-Label	Meaning
-Documented	Field location or representation appears in the supplied research and/or existing importer code.
-Cross-checked	Supported by original importer code or another published technical reference, where cited. Binary-sample validation may still be pending.
-Inferred	Follows from related fields, byte arithmetic, or generic data-structure behavior; still requires a model sample to verify.
-Unknown	Preserve the original value or bytes when modifying a file.
-
-
-All offsets in a structure table refer to the beginning of that structure unless a different origin is stated. A field called a pointer may be a file-local address before relocation and a runtime address afterward. A field called a jump or offset may have a different origin. Do not silently substitute one for the other.
-Rsl and RenderWare names
-The Stories engine uses Rsl-prefixed data types analogous to parts of RenderWare. The mapping below is useful when comparing reverse-engineering notes and code; it does not imply binary compatibility.
-Familiar term	Leeds / Rsl term	Purpose
-RwFrame	RslNode	Transform and hierarchy node
-RpAtomic	RslElement	Renderable geometry attachment
-RpClump	RslElementGroup	Group of frames and atomics
-RwTexDictionary	RslTexList	Texture lookup/list
-RpHAnim	RslTAnim	Animated hierarchy/tree
-
-
-A full explanation of this relationship is available in [Grand Theft Wiki's Leeds Engine article](https://www.grandtheftwiki.com/Leeds_Engine).
-File-family boundaries
-Three separate layers are repeatedly called “MDL data” in tooling:
-1. The outer file/container (dump header, relocations, method-table metadata, entry indices).
-2. The engine objects (model class, clump, frames, atomics, texture list, geometry objects and material objects).
-3. The geometry payload (tri-strip descriptors, PS2 VIF-like blocks, PSP arrays, or MH2 PC vertex/index buffers).
-Distinguish these layers before applying any offset from the tables below. For example, a 0x20-byte tri-strip material descriptor and a separate engine material object are not interchangeable.
-Platform and game coverage
-The Leeds model family is not one single byte-for-byte format. The same object concepts recur across games, but the surrounding container, frame layout, material rows, geometry payloads, texture references, and animation/skinning data vary by game and platform.
-Game	Platform	Model/container forms covered here	Main differences
-Grand Theft Auto: Liberty City Stories	PSP	MDL, WRLD/LVZ-related model data	PSP geometry arrays, compact material rows, PSP-specific frame layout
-Grand Theft Auto: Liberty City Stories	PS2	MDL, WRLD/LVZ-related model data	PS2 VIF-like tri-strip blocks, LCS-specific frame field positions, 22-byte WRLD material rows
-Grand Theft Auto: Liberty City Stories	Android/iOS	Runtime-converted Leeds geometry	Mobile releases retain Leeds-derived data but convert console-oriented geometry for the mobile renderer at runtime; do not treat mobile assets as raw PSP/PS2 MDL files
-Grand Theft Auto: Vice City Stories	PSP	MDL, WRLD/LVZ-related model data	PSP geometry arrays, VCS frame layout, 24-byte WRLD rows
-Grand Theft Auto: Vice City Stories	PS2	MDL, WRLD/LVZ-related model data	PS2 VIF-like tri-strip blocks, VCS vehicle header and frame layout, 24-byte WRLD material rows
-Grand Theft Auto: Chinatown Wars	PSP	Leeds-derived MDL/WBL model data	Uses Leeds-derived object and world formats; platform-specific structures must be parsed separately from Stories
-Grand Theft Auto: Chinatown Wars	Nintendo DS	Leeds-derived model/world data	DS data is not layout-compatible with PSP Stories MDL; WBL/world and model data use DS-specific storage
-Manhunt 2	PS2	Leeds-derived model data stored with .DFF extension	Leeds object model with PS2-specific geometry; not a normal RenderWare DFF
-Manhunt 2	PSP	Leeds-derived model data stored with .DFF extension	Leeds object model with PSP-specific geometry; not a normal RenderWare DFF
-Manhunt 2	PC	MDL-style Leeds model data	Explicit indexed geometry, per-vertex packed attributes, PC-specific header and material records
-Manhunt 2	Wii	Leeds-derived model data	Wii-specific geometry and platform packing; do not reuse PC/PS2/PSP vertex readers
-
-
-The extension alone is not enough to identify the binary layout. Game and platform must be known before parsing geometry.
-Binary layout conventions
-Unless a section states otherwise, offsets are relative to the start of the structure being described.
-1b   = 1 byte
-2b   = 2 bytes
-4b   = 4 bytes
-8b   = 8 bytes
-12b  = 12 bytes
-16b  = 16 bytes
-Xb   = variable-size field
-
-u8   = unsigned 8-bit integer
-s8   = signed 8-bit integer
-u16  = unsigned 16-bit integer
-s16  = signed 16-bit integer
-u32  = unsigned 32-bit integer
-s32  = signed 32-bit integer
-f16  = IEEE-754 half-precision float
-f32  = IEEE-754 single-precision float
-ptr  = 32-bit local/relocated pointer value
-Stories and the documented Manhunt 2 PC structures use little-endian multi-byte values. Stories MDL files are relocatable dumps: pointer-bearing fields are listed in the relocation table and fixed by the loader after the dump is placed in memory.
-
-An offset written as 0x14 is hexadecimal; a size such as 20 bytes is decimal unless prefixed with 0x. On disk, the 32-bit value 0x6C018000 is represented by the four bytes 00 80 01 6C in little-endian order. The raw bytes 6C 01 80 00 are not the same word.
-Term	Meaning in this page
-File offset	Absolute byte position from the beginning of the extracted file.
-Relative offset	Byte displacement from an explicitly stated structure, table or payload base.
-Pointer site	Location of a 32-bit pointer field, which can be listed in a relocation table.
-Pointer target	Location that a resolved pointer references.
-List link	Address of a next/previous link embedded within an object; may not point to the object's first byte.
-Vertex index	Entry in a vertex array; not a byte offset or a bone ID.
-Bone ID / skin index	Distinct possible identifiers: the frame's animation ID need not equal its position in a palette.
-
-
-Identification and structure-size reference
-Known structure sizes
-The following sizes apply to the specific variants identified in the right column. They are not universal for the whole Leeds family.
-Structure	Size	Notes
-Stories MDL dump header	0x20 (32 bytes)	File-level header
-Stories clump	0x10 (16 bytes)	Including linked-list head
-Stories atomic	0x34 (52 bytes)	Two embedded doubly-linked-list nodes
-LCS PS2 frame	0xAC (172 bytes)	Last documented field at 0xA8
-LCS PSP / VCS PSP / VCS PS2 frame	0xB0 (176 bytes)	Last documented field at 0xAC
-Stories texture-list header	0x20 (32 bytes)	Includes inverse-matrix pointer
-Stories geometry payload header	0x40 (64 bytes)	Scale, translation, bounds, counts
-Standard Stories MDL strip-material descriptor	0x20 (32 bytes)	Last two-byte field starts at 0x1E
-LCS PS2 WRLD material row	22 bytes	Compact world descriptor
-VCS PS2 / VCS PSP WRLD material row	24 bytes	Compact world descriptor
-LCS PSP WRLD material row	10 or 24 bytes	Depends on material-list header
-MH2 PC per-object geometry header	0xB4 (180 bytes)	Not the same as a Stories header
-MH2 PC material range descriptor	0x2C (44 bytes)	Index ranges and bounding box
-
-
-Corrected size: Older copies of this wiki describe the normal Stories MDL strip-material descriptor as 28 bytes, but their own field table ends at 0x1F; it is 32 bytes, not 28. Using 28 would desynchronise every descriptor following the first.
-Legacy Stories section identifiers
-Values used by the preserved [AK-73 MDL importer source](https://github.com/spicybung/MDL_importer) when recognising sections:
-Object	LCS	VCS
-Clump	0x00000002	0x0000AA02
-Atomic (observed variants)	0x01050001, 0x01000001	0x0004AA01
-
-
-These are recognition values, not a complete registry of possible section codes. Do not hard-fail on a previously unseen value without checking the game, version, and surrounding pointers.
-Selecting a reader
-1. Record game and platform from the archive/source the file came from; do not infer platform only from extension.
-2. Check the raw signature and outer container. The Stories format described below reports ldm; MH2 PC has its own outer file header, documented separately.
-3. Find the model class (simple, vehicle, ped, cutscene) from the surrounding resource metadata where available.
-4. Select the matching frame layout and geometry decoder.
-5. Only then follow materials, strips, bones, and texture references.
-A plausible section ID or valid pointer by itself is not enough to establish the file variant.
-Binary breakdown
-Stories MDL dump
-|
-+-- 0x00  Dump header                          0x20 bytes
-|   +-- 0x00  signature
-|   +-- 0x04  zero/reserved
-|   +-- 0x08  dump size
-|   +-- 0x0C  contained data size
-|   +-- 0x10  relocation-table pointer
-|   +-- 0x14  relocation entry count
-|   +-- 0x18  methods-table pointer
-|   +-- 0x1C  method counts
-|
-+-- relocation table                           variable
-+-- methods table                              variable
-+-- model-class header                         class dependent
-|   +-- simple object
-|   +-- vehicle
-|   +-- ped
-|   +-- cutscene ped/object
-|
-+-- clump                                      0x10 bytes
-|   +-- root frame pointer
-|   +-- clump/atomic linked-list anchors
-|
-+-- frame                                      platform dependent
-|   +-- parent pointer
-|   +-- frame/atomic linked-list anchors
-|   +-- local matrix                           0x40 bytes
-|   +-- global matrix                          0x40 bytes
-|   +-- child/sibling/root pointers
-|   +-- bone fields
-|   +-- name pointer
-|   +-- vehicle information-node ID
-|
-+-- atomic                                     0x34 bytes
-|   +-- parent frame pointer
-|   +-- frame-list links
-|   +-- geometry pointer
-|   +-- clump pointer
-|   +-- clump-list links
-|   +-- rendering method
-|   +-- IDE / detachable-part fields
-|   +-- bone-parameter pointer
-|
-+-- texture list                               0x20 bytes
-|   +-- string-list pointer
-|   +-- texture count
-|   +-- inverse-bone-matrix pointer
-|
-+-- geometry header                            0x40 bytes
-|   +-- bounding sphere
-|   +-- packed model-size/material-count
-|   +-- vertex flags
-|   +-- vertex count
-|   +-- first-strip offset
-|   +-- quantized bounding box
-|   +-- scale XYZ
-|   +-- translate XYZ
-|
-+-- material list                              row format varies
-+-- geometry payload                           platform dependent
-+-- optional collision
-+-- optional skeleton/skinning data
-Platform-specific geometry summary
-LCS/VCS PS2
-    material rows
-    -> 6C018000 strip marker
-    -> repeated vertex count
-    -> 40404020 technical block
-    -> VIF-like attribute blocks
-       79 = position
-       76 = UV
-       6F = Stories prelight
-       6A = normal
-       6C = skinning
-    -> 14000006 strip end
-
-LCS/VCS PSP
-    material rows
-    -> packed/array-based strip data
-    -> PSP-specific position/UV/color/normal payloads
-    -> no direct reuse of the PS2 VIF-block reader
-
-WRLD/LVZ
-    compact material row
-    -> strip vertex count/size from material metadata
-    -> tightly packed vertex rows
-    -> texture ID/hash rather than normal MDL texture-name reference
-
-Manhunt 2 PC
-    180-byte geometry header
-    -> 44-byte material rows
-    -> u16 triangle index table
-    -> interleaved vertex rows
-       position
-       skin weights + bone IDs
-       normal
-       BGRA color
-       UV1
-       optional UV2
-Per-game notes
-Liberty City Stories
-LCS PSP and PS2 share the same high-level Leeds object model but use different geometry layouts. Do not pass PSP geometry through the PS2 block parser.
-
-The LCS PS2 frame layout places the bone ID at 0x9C, bone-parameter pointer at 0xA0, frame-name pointer at 0xA4, and vehicle information-node ID at 0xA8.
-
-The LCS PSP layout uses the later frame arrangement shared with VCS: 0x9C alignment/reserved, bone ID at 0xA0, bone-parameter pointer at 0xA4, frame-name pointer at 0xA8, and vehicle information-node ID at 0xAC.
-
-LCS PS2 WRLD material rows are 22 bytes. LCS PSP WRLD rows are 10 or 24 bytes depending on the WRLD material-list header.
-Vice City Stories
-VCS PSP and PS2 use the later frame arrangement described above. VCS vehicle headers also differ from LCS: the primary recolor-material pointer array has 30 entries instead of 25.
-
-VCS PS2 WRLD material rows are 24 bytes. The first 32-bit value contains strip size/count information and its low bit carries the current strip's backface-culling state.
-
-VCS PSP WRLD rows are 24 bytes.
-Chinatown Wars
-Chinatown Wars uses Leeds-derived model and world data, including MDL/WBL-related structures, but it must not be parsed as LCS or VCS solely because names and high-level object concepts overlap.
-
-The PSP version and Nintendo DS version require separate platform handlers. Their world/model geometry storage is platform-specific. Shared names such as frames, materials, model records, or world blocks do not imply matching field offsets or vertex payloads.
-
-Where a Chinatown Wars field is not documented here, the parser should preserve the raw bytes and identify the game/platform rather than forcing a Stories structure over the data.
-Manhunt 2
-Manhunt 2 keeps the Leeds-style high-level object model but changes the model container and geometry storage by platform.
-
-The PS2 and PSP versions use the .DFF extension for model files, but those files are not ordinary RenderWare DFFs. They belong to the Leeds-derived model family.
-
-The PC version uses an indexed geometry layout with a 180-byte geometry header, 44-byte material rows, a 16-bit polygon-index table, and interleaved vertex records controlled by stride and vertex-parameter flags.
-
-The Wii version has its own platform geometry and packing. Do not reuse the PC, PS2, or PSP vertex reader for Wii files.
-General information
-Early PSP MDL research is credited to J-Fox, whose private viewer reportedly read model structures, geometry, UVs and texture data from *.chk files. The original viewer and a byte-level specification are not included with this article; treat functionality described here as historical research context.
-
-The PS2 version was researched by AK-73 (Alex), who released a 3ds Max/MaxScript importer for PS2 LCS/VCS MDL. Its preserved source documents several practical parsing decisions, including section identifiers, strip decoding, frame names, and packed skin values. The importer does not claim comprehensive PSP support.
-
-MDL is a compact engine object dump rather than a simple mesh container. It stores linked objects, relocated pointers, clumps, frames, atomics, materials, geometry streams, texture references, and, for characters, skeleton and skinning data.
-High-level structure
-A normal MDL file is built from these major parts:
-MDL dump-container header
-Pointer relocation table
-Method table
-Model-class header
-Clump / Frame / Atomic structures
-Texture list
-Geometry header
-Material list
-Geometry stream or geometry arrays
-Optional collision data
-Optional skinning and bone-related data
-Optional platform-specific sections
-The exact order depends on platform and model class, but the same object concepts repeat:
-Clump
-  Frame hierarchy
-  Atomic list
-    Atomic
-      Parent Frame
-      Geometry
-      Material list
-      Tri-strip data
-Static-object models contain one or more atomics and their geometry. For vehicles, the MDL also contains dummy frames, detachable parts, extra atomics, and material pointers for primary and secondary recoloring. For peds and cutscene models, the MDL contains frame/bone information, inverse bone matrices, and vertex skinning data.
-Object relationships and linked lists
-The clump/frame/atomic relationship is a graph, not one flat array. In typical Stories models:
-Model class header
-    |
-    +-- Clump --------------------------+
-    |      |                            |
-    |      +-- root Frame               +-- Atomic list
-    |               |                           |
-    |               +-- child Frame             +-- Atomic
-    |               |       |                        +-- parent Frame
-    |               |       +-- attached Atomics      +-- Geometry
-    |               +-- sibling Frame                      +-- materials
-    |                                                      +-- geometry payload
-    +-- texture / bone data (depending on model and class)
-A frame owns zero or more atomics. A clump owns its own list of atomics. The same atomic is linked into both lists through different pairs of fields. Following clump links when reconstructing frame attachments, or treating an interior list-link pointer as an object-header pointer, will produce wrong geometry associations.
-Embedded link offsets
-List	Head or sentinel	Next/previous fields inside an atomic	Recover atomic base from link pointer
-Frame → atomics	frame + 0x08	atomic + 0x08, atomic + 0x0C	link_address - 0x08
-Clump → atomics	clump + 0x08	atomic + 0x1C, atomic + 0x20	link_address - 0x1C
-
-
-The subtraction assumes the link pointer addresses the embedded next-link field, as described by the documented tables. Check both forward and backward links against a real file before changing them.
-List traversal
-For an empty list, its first and last links can point back to the list head. For a nonempty list:
-head = clump_address + 0x08
-link = read_pointer(head)
-seen = empty set
-
-while link != head:
-    reject link if outside the model or already visited
-    atomic_address = link - 0x1C
-    read and validate the atomic at atomic_address
-    link = read_pointer(atomic_address + 0x1C)
-This is conceptual post-relocation pseudocode. The exact operation for converting stored pointer values to a file address must be established from the dump's relocation convention first. Real code should additionally verify that next.prev and prev.next agree and stop on cycles/invalid pointers.
-Why source-object boundaries matter
-A material pointer may point to a material object, a strip descriptor may contain a texture-list index, and a WRLD row may store a texture ID/hash. All three can eventually select a texture, but they are not the same kind of reference. Keep these distinctions in import/export data structures.
-Dump-container header
-Stories MDL files begin with a dump-container header. The reported stored signature is ldm (a byte-level variant of the MDL identifier). Validate the actual four bytes against samples from the targeted game; do not compare a reversed integer spelling without accounting for endianness and casing.
-0x00  4b: signature "ldm"
-0x04  4b: zero
-0x08  4b: size of the MDL dump-container
-0x0C  4b: size of the data inside the MDL container
-0x10  4b: pointer to the pointer relocation table
-0x14  4b: number of pointers in the pointer relocation table
-0x18  4b: pointer to the methods table
-0x1C  2b: number of pointers in the first methods-table section
-0x1E  2b: number of pointers in the second methods-table section
-Many fields in the dump are local pointer values rather than ordinary standalone file offsets. The loader fixes those pointer fields through the relocation table after the dump is loaded.
-Pointer relocation and method tables
-The pointer relocation table stores the locations of pointer fields inside the file. When the game loads the MDL, these fields are adjusted from file-local pointer values into global memory addresses.
-
-The methods table is split into two sections:
-Section 1: virtual methods
-Section 2: rendering methods
-Virtual methods are mostly associated with DTZ data. Rendering methods are present in MDL and DTZ data and are connected to the rendering method field inside Atomic.
-
-The second methods-table section is especially relevant to atomics. Each atomic has a rendering method ID at offset 0x24. That value controls how the engine interprets and renders the atomic's geometry.
-Relocation: reading, validating, rebuilding
-Relocation is a list of pointer-field positions, not a list of every object and not necessarily a list of target offsets. Each listed site contains an address value that the loader fixes when the dump is placed in memory.
-Inspecting a relocation table
-A robust reader should record both the raw 32-bit pointer value and its resolved file offset (if resolvable). This allows unchanged portions of a model to be written back without destroying information.
-read dump header
-read relocation count and table location
-validate: table_bytes = relocation_count * entry_width
-for every relocation entry:
-    obtain pointer-field location using the file's verified relocation base
-    validate pointer-field location + 4 <= container boundary
-    read original pointer value
-    record (site, raw_value, resolved_target, pointer_base_rule)
-entry_width and pointer_base_rule must be confirmed from a known sample or matching reader. The known header gives counts and table pointers, but does not by itself prove the address-origin rule for all builds. In particular, do not automatically add 0x20 or the runtime load base to every number.
-Writing a relocated model
-When a geometry buffer, frame, or string moves, two things can change: the pointer value stored at each referencing site and the relocation-table entry that identifies the pointer field. Conversely, numeric IDs, packed colors, indices, and ordinary strip counts are not relocation sites merely because they are 32-bit values.
-
-Rebuilding should follow these invariants:
-- The relocation table identifies exactly those pointer fields that require loader adjustment (including newly created links).
-- Every non-null resolved pointer lands within its allowed target region and meets the target's alignment requirements.
-- A frame/atomic/clump list uses link addresses, not simply object-header addresses.
-- Moving an object does not invalidate any inbound pointer, sibling/child link, extra atomic, texture reference, or bone-pointer reference.
-- Table size, counts, padding, container length, and model-size fields are regenerated coherently.
-- The model remains readable without relying on identical object positions to the original file.
-Method tables
-The two method-table counts in the dump header refer to virtual-method and rendering-method entries. The Atomic + 0x24 rendering-method value is not a texture ID. Unknown entries must be preserved verbatim during edits. A plausible range or matching file size does not make a newly invented render-method ID valid.
-Model-class headers
-The structure immediately after the container/relocation setup depends on the model class. The model class is also tied to the IDE entry that references the MDL. A file containing a simple object is not arranged the same way as a vehicle, ped, or cutscene model.
-Simple object header
-Simple-object MDLs contain an array of pointers to model atomics. The count is not stored directly in this small header; it is defined by the model's IDE data.
-0x00  Xb: array of pointers to model atomics
-A simple object contains one or more atomics. Multiple atomics represent separate mesh parts under the same model definition.
-Vehicle header
-Vehicle MDLs contain a pointer to the main clump, a list of extras, and material pointer arrays used for car recoloring.
-Liberty City Stories vehicle header
-0x00  4b: pointer to Clump
-0x04  4b: number of extras
-0x08  4b: pointer to an array of pointers to extra model Atomics
-0x0C  100b: 25 pointers to materials recolored by the primary color
-0x70  100b: 25 pointers to materials recolored by the secondary color
-Vice City Stories vehicle header
-0x00  4b: pointer to Clump
-0x04  4b: number of extras
-0x08  4b: pointer to an array of pointers to extra model Atomics
-0x0C  120b: 30 pointers to materials recolored by the primary color
-0x84  100b: 25 pointers to materials recolored by the secondary color
-The VCS header has a larger primary-color material array. Vehicle extras are separate atomics and do not belong to the main clump's normal atomic cycle.
-Version	Primary array	Secondary array	Last documented header byte	Minimum documented size
-LCS	25 × u32	25 × u32	0xD3	0xD4 (212)
-VCS	30 × u32	25 × u32	0xE7	0xE8 (232)
-
-
-The array slots hold material pointers, not RGB color values. Null slots and unused entries should be preserved, as should the order of extras, clump-linked atomics, and detachable-part nodes. These are documented minimum sizes, not proof that every vehicle file ends its class header at this boundary.
-Ped header
-Ped MDLs contain a collision pointer and a clump pointer.
-0x00  4b: pointer to collision data, embedded in the MDL on standard ped files
-0x04  4b: pointer to Clump
-Peds use the clump frame hierarchy as a skeleton. Geometry is attached through atomics and animated through the skinning data in the geometry stream. Bone IDs, bone parameters, inverse bind matrices, and skin blocks must be interpreted together.
-Cutscene ped and cutscene object header
-Cutscene peds and cutscene objects use a compact header that directly stores or points into clump data.
-0x00  16b: Clump data
-Cutscene models use the same frame, bone, and skinning concepts as normal peds, with model-specific structure and bone sets.
-Clump structure
-The clump is the top-level scene object for a model. It owns the root frame and the list of atomics attached to the clump.
-0x00  4b: section ID
-0x04  4b: pointer or jump to the main frame / root frame
-
-Clump-Atomic cycle:
-0x08  4b: pointer to the Clump-Atomic link of the first Atomic
-0x0C  4b: pointer to the Clump-Atomic link of the last Atomic
-The clump-atomic cycle is a double-linked list. If no atomics are attached, the first and last atomic pointers point back to the cycle structure itself.
-
-An equivalent clump-atomic link exists inside each atomic. This allows the engine to walk from the clump to each atomic and from each atomic back through the clump-owned list.
-
-Vehicle extras are an exception. They are loaded separately and do not participate in the main model clump's clump-atomic cycle.
-Frame structure
-Frames form a model hierarchy. Static objects use frames as transforms; vehicles use them for mesh parts and dummy nodes; peds and cutscene models use them as bones. Each frame also owns an atomic-list head at +0x08.
-Frame-layout comparison
-Field	LCS PS2	LCS PSP / VCS PSP / VCS PS2
-Section ID	0x00	0x00
-Parent pointer	0x04	0x04
-Atomic-list head	0x08	0x08
-Local matrix	0x10	0x10
-Global / second matrix	0x50	0x50
-Child / sibling / root	0x90 / 0x94 / 0x98	Same
-Reserved or bone ID	Bone ID 0x9C	Reserved 0x9C
-Bone ID	0x9C	0xA0
-Bone parameters	0xA0	0xA4
-Name pointer	0xA4	0xA8
-Vehicle node ID	0xA8	0xAC
-Documented total size	0xAC	0xB0
-
-
-Do not use one fixed offset for bone IDs and frame names across all Stories builds. A four-byte mistake here can turn a valid pointer into a spurious bone index or vice versa.
-Frame hierarchy
-Each frame stores links to its parent, child, sibling, root, and attached atomics.
-Liberty City Stories PS2 frame
-0x00  4b: section type
-0x04  4b: offset to parent frame / Parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the Frame-Atomic link of the first Atomic attached to this Frame
-0x0C  4b: pointer to the Frame-Atomic link of the last Atomic attached to this Frame
-
-0x10  64b: local matrix, relative to the parent frame
-0x50  64b: global matrix, model/world-space result for this frame
-0x90  4b: pointer to child frame
-0x94  4b: pointer to sibling frame
-0x98  4b: pointer to root frame
-0x9C  4b: bone ID
-0xA0  4b: pointer to bone parameters
-0xA4  4b: pointer to frame name
-0xA8  4b: model information-node ID, used by vehicles
-Liberty City Stories PSP, Vice City Stories PSP, and Vice City Stories PS2 frame
-0x00  4b: section type
-0x04  4b: offset to parent frame / Parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the Frame-Atomic link of the first Atomic attached to this Frame
-0x0C  4b: pointer to the Frame-Atomic link of the last Atomic attached to this Frame
-
-0x10  64b: local matrix, relative to the parent frame
-0x50  64b: global matrix, model/world-space result for this frame
-0x90  4b: pointer to child frame
-0x94  4b: pointer to sibling frame
-0x98  4b: pointer to root frame
-0x9C  4b: alignment / unused field
-0xA0  4b: bone ID
-0xA4  4b: pointer to bone parameters
-0xA8  4b: pointer to frame name
-0xAC  4b: model information-node ID, used by vehicles
-The frame-atomic cycle is a double-linked list. If no atomics are attached to a frame, the first and last links point back to the frame's own cycle structure.
-Frame matrices
-Each frame contains two matrices:
-0x10: local matrix
-0x50: global matrix
-The local matrix transforms the frame relative to its parent. The global matrix is the accumulated transform after applying the parent hierarchy.
-
-For ordinary static models and vehicle parts, both matrices can be meaningful. For skinned LCS models, the second matrix is often identity or not useful as a direct bind-pose matrix. This is one of the reasons ped MDL files cannot be interpreted only by reading the visible frame transforms. The frame hierarchy, bone IDs, inverse bone matrices, and skin block have to be considered together.
-
-The general hierarchy rule is:
-global_frame_matrix = parent_global_matrix * local_frame_matrix
-Depending on the platform and the coordinate convention used by the file, matrix rows/columns and handedness must be interpreted consistently with the vertex stream and animation data.
-Bone IDs and bone parameters
-For simple objects and most vehicle frames, the bone ID field is unused and is usually -1 or 0, depending on game/platform.
-
-For ped and cutscene models, the bone ID field connects a frame to animation channels and skinning influences. LCS commonly uses named body-frame order and numeric bone IDs. A common LCS body order is:
-Root
-Pelvis
-Spine
-Spine1
-Neck
-Head
-Bip01 L Clavicle
-L UpperArm
-L Forearm
-L Hand
-L Finger
-Bip01 R Clavicle
-R UpperArm
-R Forearm
-R Hand
-R Finger
-L Thigh
-L Calf
-L Foot
-L Toe0
-R Thigh
-R Calf
-R Foot
-R Toe0
-The documented LCS bone-ID mapping for that body order is (paired element-for-element with the names above):
-0, 1, 2, 3, 4, 5,
-31, 32, 33, 34, 35,
-21, 22, 23, 24, 25,
-41, 42, 43, 2000,
-51, 52, 53, 2001
-The special toe IDs 2000 and 2001 appear in the common foot/toe chain. Some models contain extra or different bones, including face or jaw-related frames.
-
-The bone-parameter pointer links to additional per-bone data used by the engine for skinned models. The exact structure is tied to the inverse bone matrix table and animation system.
-Vice City Stories common ped bone order
-AK-73's preserved source also documents a VCS variant with a jaw bone. Unlike the LCS 24-entry order, this list contains 25 entries:
-Index	Frame / bone name	Documented bone ID
-0	Root	0
-1	Pelvis	1
-2	Spine	2
-3	Spine1	3
-4	Neck	4
-5	Head	5
-6	Jaw	8
-7	Bip01 L Clavicle	31
-8	L UpperArm	32
-9	L Forearm	33
-10	L Hand	34
-11	L Finger	35
-12	Bip01 R Clavicle	21
-13	R UpperArm	22
-14	R Forearm	23
-15	R Hand	24
-16	R Finger	25
-17	L Thigh	41
-18	L Calf	42
-19	L Foot	43
-20	L Toe0	2000
-21	R Thigh	51
-22	R Calf	52
-23	R Foot	53
-24	R Toe0	2001
-
-
-This is a common naming/ID profile, not a rule that every VCS cutscene model has exactly 25 bones. The original importer includes various bone-name and channel-order arrays; their lengths must not be assumed identical. Resolve skin indices through the actual model's bone mapping, not by taking a numeric bone ID as a zero-based array index.
-Bone-space validation
-For a skinned model, check the frame tree and the inverse bone matrices together. A correct-looking frame hierarchy can still render the mesh in the wrong pose if the inverse bind palette or mesh-local bind correction is wrong. Store the original local transforms and bind matrices before converting them to Blender or another editor's coordinates.
-Vehicle information-node IDs
-Vehicle frames use information-node IDs to identify wheels, doors, bumpers, wings, bonnet, boot, windscreen, and other dummy nodes.
-Liberty City Stories vehicle information-node IDs
-0  - simple frame
-1  - wheel_rf_dummy
-2  - wheel_rm_dummy
-3  - wheel_rb_dummy
-4  - wheel_lf_dummy
-5  - wheel_lm_dummy
-6  - wheel_lb_dummy
-7  - bump_front_dummy
-8  - bump_rear_dummy
-9  - wing_rf_dummy
-10 - wing_rr_dummy
-11 - door_rf_dummy
-12 - door_rr_dummy
-13 - wing_lf_dummy
-14 - wing_lr_dummy
-15 - door_lf_dummy
-16 - door_lr_dummy
-17 - bonnet_dummy
-18 - boot_dummy
-19 - windscreen_dummy
-Vice City Stories vehicle information-node IDs
-0  - simple frame
-1  - unknown
-2  - wheel_rf_dummy
-3  - wheel_rm_dummy
-4  - wheel_rb_dummy
-5  - wheel_lf_dummy
-6  - wheel_lm_dummy
-7  - wheel_lb_dummy
-8  - door_rf_dummy
-9  - door_rr_dummy
-10 - door_lf_dummy
-11 - door_lr_dummy
-12 - bump_front_dummy
-13 - bump_rear_dummy
-14 - wing_rf_dummy
-15 - wing_lf_dummy
-16 - wing_rr_dummy
-17 - wing_lr_dummy
-18 - bonnet_dummy
-19 - boot_dummy
-20 - windscreen_dummy
-Atomic structure
-An atomic binds geometry to a frame and to a clump. It is the renderable object unit of the MDL.
-0x00  4b: section type
-0x04  4b: pointer to parent Frame
-
-Frame-Atomic cycle:
-0x08  4b: pointer to the next Atomic in the parent Frame's atomic cycle
-0x0C  4b: pointer to the previous Atomic in the parent Frame's atomic cycle
-
-0x10  4b: unknown / unconstrained / runtime data
-0x14  4b: offset or pointer to geometry
-0x18  4b: offset or pointer to Clump
-
-Clump-Atomic cycle:
-0x1C  4b: pointer to the next Atomic in the Clump's atomic cycle
-0x20  4b: pointer to the previous Atomic in the Clump's atomic cycle
-
-0x24  4b: rendering method ID
-0x28  2b: IDE ID, usually -1 in the file and set by the engine
-0x2A  2b: breakable/detachable vehicle-part parameters
-0x2C  4b: pointer to bone parameters, used by peds and cutscene objects
-0x30  4b: unknown / unconstrained / runtime data
-The atomic participates in two separate double-linked lists:
-Frame-Atomic cycle: links an atomic to the frame that owns it
-Clump-Atomic cycle: links an atomic to the clump that owns it
-These are related but not identical. A model can have several atomics attached to different frames while still belonging to the same clump.
-
-The rendering method ID is part of the runtime rendering setup. It should not be treated as a material index or geometry flag. It selects a render path or render method known to the engine.
-Atomic traversal checks
-Before using the atomic's geometry pointer:
-1. Verify Atomic + 0x04 points to a frame owned by the expected clump or permitted external parent.
-2. Follow the frame list and the clump list independently; an atomic should not silently disappear from either traversal when attached to the clump.
-3. Verify Atomic + 0x14 reaches the intended geometry object, not the middle of a packet.
-4. Check render-method ID and the flags at +0x28/+0x2A without equating them to mesh material indices.
-5. For a vehicle extra, validate its separate extra-atomic array rather than requiring it to appear in the main clump list.
-The +0x10 and +0x30 fields are not fully characterised. Save their raw contents for round-trip writes.
-Texture list structure
-The texture list stores texture-name references and, for skinned models, points to the inverse bone matrix table. The presence of a name reference does not guarantee that the image pixels are embedded in the same MDL; texture data commonly comes from the game's separate texture resources.
-0x00  4b: section type
-0x04  4b: zero
-0x08  4b: normally 1
-0x0C  4b: pointer to Clump:TextureList:String
-0x10  4b: number of textures
-0x14  4b: number of textures, repeated
-0x18  4b: pointer to inverse bone-matrix table
-0x1C  4b: alignment, often AAAAAAAA
-For static models, the inverse bone-matrix pointer is zero/unused. For peds and cutscene models, this pointer is important because the inverse matrices define the bind relationship between the skeleton and skinned vertices.
-
-Texture references in standard MDL strip descriptors are indexes into this list. WRLD/LVZ records instead use texture IDs or hashes. These two resolution methods must not share a single unqualified lookup function.
-
-To resolve a texture, follow the model's texture list/name reference, then search the correct CHK/XTX/TEX or other game/platform texture resource. Keep the original spelling and identifier alongside the resolved image so the editor can re-export without inventing a new name/hash.
-
-The structure and number of inverse matrices is not defined by the texture count. Do not allocate one matrix per texture merely because both pointers appear in the same header.
-Geometry header
-The geometry header describes the bounds, material count, model size, vertex count, flags, tri-strip offset, and coordinate decode parameters.
-0x00  4b float: bounding sphere X
-0x04  4b float: bounding sphere Y
-0x08  4b float: bounding sphere Z
-0x0C  4b float: bounding sphere radius
-0x10  4b: packed model size and material count
-           lower 12 bits: material count
-           upper 20 bits: model size
-0x14  4b: vertex-parameter flags
-0x18  2b: total vertex count
-0x1A  2b: offset to the first tri-strip
-0x1C  12b: bounding box as 6 signed shorts
-0x28  4b float: ScaleFactorX
-0x2C  4b float: ScaleFactorY
-0x30  4b float: ScaleFactorZ
-0x34  4b float: TranslateFactorX
-0x38  4b float: TranslateFactorY
-0x3C  4b float: TranslateFactorZ
-The packed value at 0x10 combines size and material count:
-material_count = packed_value & 0xFFF
-model_size     = packed_value >> 12
-The vertex-parameter flags describe which vertex sections are present, such as positions, UVs, normals, prelight, and skinning. The exact meaning of every bit varies by game and platform, but the flags should be interpreted as the geometry stream's declaration.
-
-The bounding box uses the same coordinate decode method as vertex positions:
-coord = signed_short / 32768.0 * scale + translate
-Geometry-header sanity checks
-A geometry reader should verify material_count = packed & 0xFFF, then use the correct material row size for that game and container. Do not assume the 20-bit model-size value is a byte count for every variant without comparing it against a valid sample. total_vertex_count is a u16 in this documented Stories header; the number of unique spatial positions may be less because tri-strip vertices can be repeated across strips.
-
-A decoded bounding-box minimum must not exceed its corresponding maximum. A bounding sphere radius must be finite and non-negative. Scale and translation values should be checked for NaN/Infinity before constructing geometry. Bounds are useful for diagnosing endianness, wrong packing, or an off-by-one section offset.
-Material list
-MDL material rows
-A standard MDL tri-strip material descriptor is 0x20 (32) bytes. The previous 28-byte figure was inconsistent with the listed fields: the texture index at 0x1E occupies two bytes, so the row ends at 0x20.
-0x00  12b: three values (X, Y, Z); reported as point3; usage not established
-0x0C  4b: U multiplier (interpretation needs variant verification)
-0x10  4b: V multiplier (interpretation needs variant verification)
-0x14  4b: material color, unused on normal files
-0x18  4b: jump to the beginning of the tri-strips, relative to the geometry section
-0x1C  2b: number of tri-strips in the material
-0x1E  2b: texture number from TextureList
-The material row links a texture to one or more tri-strips. The tri-strip jump is reported relative to the geometry section, not necessarily the start of the file. Confirm the concrete geometry-base address before applying that jump.
-
-Terminology: This row describes material/strip placement. It is distinct from the engine's separate render-material object (which may contain color, texture and specular pointers). The [AK-73 MaxScript importer](https://github.com/spicybung/MDL_importer) follows a geometry material-pointer list to separate render-material objects. Do not decode those objects with this 32-byte strip-descriptor table.
-
-For each row, validate texture_index < texture_count when the texture list exists; add all strip counts with overflow protection; ensure the strip jump resolves inside the geometry payload. A texture index of zero is a legitimate index and should not automatically be treated as a null pointer.
-WRLD and LVZ material rows
-WRLD/LVZ material rows are more compact than normal MDL material rows and store texture IDs or hashes instead of texture names.
-PS2 WRLD material-list header
-0x00  2b int: number of materials
-0x02  2b int: size of the material section
-PSP WRLD material-list header
-0x00  4b int: number of materials
-0x04  4b float: unknown, usually 0 for LODs
-LCS PS2 WRLD material row, 22 bytes
-0x00  2b int: texture ID
-0x02  2b int: tri-strip size
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  12b: bounding box, 6 signed shorts
-VCS PS2 WRLD material row, 24 bytes
-0x00  4b int: tri-strip size
-           integer divide by 2 to obtain size/count information
-           odd remainder indicates backface culling for the current tri-strip
-0x04  2b int: texture ID
-0x06  2b half float: U multiplier
-0x08  2b half float: V multiplier
-0x0A  2b: unknown, flags / unknown
-0x0C  12b: bounding box, 6 signed shorts
-LCS PSP WRLD material row, 10 or 24 bytes
-The row size depends on the float in the PSP WRLD material-list header.
-
-In the documented samples, a zero float usually selects a 10-byte row and a nonzero float usually selects 24 bytes. This is a format distinction observed in WRLD data, not a universal rule to reuse for ordinary MDL materials.
-0x00  2b int: texture ID
-0x02  2b int: vertex count in the tri-strip
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  2b: unknown, flags / unknown, only present in the longer row
-0x0C  12b: bounding box, only present in the longer row
-VCS PSP WRLD material row, 24 bytes
-0x00  2b int: texture ID
-0x02  2b int: vertex count in the tri-strip
-           logical AND with 0x7FFF removes the backface-culling flag
-0x04  2b half float: U multiplier
-0x06  2b half float: V multiplier
-0x08  2b: unknown, flags / unknown
-0x0A  2b: unknown, flags / unknown
-0x0C  12b: bounding box, 6 signed shorts
-The bounding-box coordinates are decoded the same way as tri-strip coordinates:
-coord = signed_short / 32768.0 * model_scale
-The U and V multipliers are half-precision floating-point values in WRLD/LVZ rows.
-World-material size and culling checks
-Record	Stored count/size field	Interpreting its low flag bit
-LCS PS2 WRLD	u16 at +0x02	raw & 0x7FFF; top bit is reported as a culling flag
-VCS PS2 WRLD	u32 at +0x00	raw >> 1 extracts size/count portion; raw & 1 is reported as the culling state
-LCS / VCS PSP WRLD	u16 at +0x02	raw & 0x7FFF; verify culling semantics for that build
-
-
-The size/count portion is not universally a byte length. Establish whether a row stores vertex count, strip size in words, or another unit from the variant and sample. In particular, raw >> 1 should not be blindly interpreted as the number of vertices without checking the packet size.
-
-If a world material references a texture by numeric ID/hash, preserve that exact ID when rebuilding. Do not substitute a name-based MDL texture-list index; the values can coincide accidentally without referring to the same resource.
-DTZ-embedded MDL
-DTZ can contain Leeds model objects or model references. Embedding does not automatically mean the inner object uses a different vertex format, but it does affect how its surrounding resource references, relocation base, IDE-style information and placement are resolved.
-
-Treat the DTZ container as one layer and the embedded object as another. Do not apply an extracted standalone MDL's outer-header rule at an arbitrary DTZ offset until the enclosing record type and relocation scheme have been verified. Likewise, LVZ/IMG world sectors and DTZ object placement are related parts of the resource system, not a guarantee that every model resides in the same file.
-Geometry layout
-MDL geometry is divided into tri-strips. A tri-strip is a connected sequence of vertices used to generate triangles. This is different from a plain triangle list.
-
-For each material, one or more tri-strips are read. Each tri-strip contains blocks for vertex positions, UV coordinates, vertex color/prelight, normals, skinning, and technical engine data. The block order is platform and flag dependent.
-PS2 tri-strip stream
-On PS2, the first tri-strip begins immediately after the material list. A tri-strip begins with this marker:
-6C018000
-After the marker, the vertex count is repeated twice. Then a technical block appears:
-40404020
-This technical block participates in the runtime packet; it does not directly describe visible mesh positions. The sequence is reported in the legacy reverse-engineering notes, not a promise that every platform uses the same commands.
-
-Byte order examples (little-endian words):
-Documented u32 word	Bytes in the file
-0x6C018000	00 80 01 6C
-0x40404020	20 40 40 40
-0x14000006	06 00 00 14
-
-
-These should be read as whole 32-bit words at the expected stream positions. Do not search-and-split blindly at every occurrence: these bytes can also occur inside vertex data.
-Packet alignment and per-attribute counts
-The PS2 packet includes technical words, command fields, count fields, and alignment. The legacy MaxScript reader reads a count for each attribute block and aligns byte/short payloads to a 4-byte boundary. Geometry, UV, prelight, normals and skin blocks can have separate command counts; a robust parser checks those counts instead of assuming an attribute is always present.
-
-For a payload of N vertices and stride bytes per attribute, the minimum data length is N * stride. A block's next command often starts after padding; for 4-byte alignment:
-raw_payload_bytes = N * stride
-padded_bytes = (raw_payload_bytes + 3) & ~3
-next_command = payload_start + padded_bytes
-This is attribute payload alignment, not permission to skip arbitrary technical words. Respect the packet format and command order. The legacy importer has workarounds and special-case scanning; reproducing those workarounds as a writer can make structurally invalid exports.
-
-The stream then contains the actual vertex-parameter blocks. The next tri-strip begins after the tri-strip end flag:
-14000006
-The total number of tri-strips is also represented through the material list and geometry/clump data.
-PS2 block 79: geometry
-Block 0x79 stores vertex positions.
-
-Each coordinate is a signed short:
-X: 2b signed short
-Y: 2b signed short
-Z: 2b signed short
-The decoded coordinate is:
-X = signed_short_X / 32768.0 * ScaleFactorX + TranslateFactorX
-Y = signed_short_Y / 32768.0 * ScaleFactorY + TranslateFactorY
-Z = signed_short_Z / 32768.0 * ScaleFactorZ + TranslateFactorZ
-Block size:
-4 bytes block header + 6 bytes * vertex_count
-The documented position block is followed by technical word 0x50505020. A position payload with an odd number of s16 triplets needs padding to a four-byte boundary; never start the next command in the middle of that padding.
-PS2 block 76: UV
-Block 0x76 stores UV coordinates.
-
-Each UV component is usually an unsigned byte:
-U: 1b unsigned byte
-V: 1b unsigned byte
-For MDL data, UVs are commonly decoded by dividing by 128.0 and then applying the material UV multipliers. The historical AK-73 importer instead uses byte / 255.0 * 2.0 in one path, which is close to, but not numerically identical to, byte / 128.0. Preserve the original integer values in a writer and verify the actual variant's multiplier with a known texture-aligned model.
-
-For WRLD/LVZ data, UVs are commonly decoded by dividing by 255.0 and then applying the material UV multipliers.
-
-Block size:
-4 bytes block header + 2 bytes * vertex_count
-PS2 block 6F: Stories prelight
-Block 0x6F stores vertex prelight data for GTA LCS and GTA VCS.
-
-The color is stored as 16-bit RGBA 5551.
-R: 5 bits
-G: 5 bits
-B: 5 bits
-A: 1 bit
-Block size (before alignment):
-4 bytes block header + 2 bytes * vertex_count
-For this RGBA5551 packing, the legacy importer interprets the low five bits as red, then green, blue, and the top bit as alpha:
-red   = (packed_color & 0x001F) * 255 / 31
-green = ((packed_color >> 5) & 0x001F) * 255 / 31
-blue  = ((packed_color >> 10) & 0x001F) * 255 / 31
-alpha = 255 if (packed_color & 0x8000) else 0
-Using /31 maps the maximum five-bit channel to 255; historical code may approximate this with /32. Preserve the single alpha bit exactly when exporting, rather than replacing it with an arbitrary floating-point opacity.
-PS2 block 6E: Manhunt 2 prelight
-Block 0x6E stores vertex prelight data for Manhunt 2.
-
-Each channel is one byte and should be read as BGRA.
-B: 1b
-G: 1b
-R: 1b
-A: 1b
-Block size:
-4 bytes block header + 4 bytes * vertex_count
-PS2 block 6A: normals
-Block 0x6A stores normal vectors.
-
-Each normal component is a signed byte:
-X: 1b signed byte
-Y: 1b signed byte
-Z: 1b signed byte
-The decoded normal component is:
-component = max(-1.0, signed_byte / 127.0)
-Block size:
-4 bytes block header + 3 bytes * vertex_count
-Normals should be interpreted in the same coordinate convention as positions. The raw signed value -128 is representable in an s8 but gives less than -1 under /127.0; clamp before use. If the model space is converted, transform normals by the inverse-transpose of the linear transform when there is non-uniform scale, then renormalise. Do not apply position translation to normals.
-PS2 block 6C: skinning
-Block 0x6C carries the PS2 skinning payload in skinned peds and cutscene atomics. The documented stride is 16 bytes per vertex: four 4-byte influence records.
-Offset in influence	Size	Interpretation from AK-73's PS2 reader
-+0x00	u8	Packed bone-slot byte; importer uses bone_slot = value // 4
-+0x01	u8	Reserved/unknown byte; importer skips it
-+0x02	u16	Compact weight value; see conversion note below
-
-
-For each vertex, read four consecutive records:
-+0x00 influence 0 (4 bytes)
-+0x04 influence 1 (4 bytes)
-+0x08 influence 2 (4 bytes)
-+0x0C influence 3 (4 bytes)
-Block size, excluding any surrounding packet alignment:
-4 bytes block header + vertex_count * 16 bytes
-Important clarification about weights: The preserved AK-73 MaxScript source reads the last two bytes of each influence as u16 and passes that value through Short2Float. That function shifts the 16-bit word into the upper 16 bits of an IEEE-754 single-precision float. This is not the same conversion as IEEE-754 half precision (f16). Earlier versions of this wiki described all three non-ID bytes as unknown; that wording omitted a useful documented decoder.
-
-For normal finite encoded weights, the historical importer performs the equivalent of:
-import struct
-
-def decode_packed_ps2_weight(raw_word):
-    float_bits = raw_word << 16
-    return struct.unpack('<f', struct.pack('<I', float_bits))[0]
-The historical name Short2Float refers to 16 stored bits of a 32-bit float, not an IEEE half-float. The old implementation has its own handling of zero/subnormal encodings; test edge cases before assuming perfect equivalence for every possible bit pattern. For example, the stored word 0x3F80 maps to float 1.0 with this method, whereas IEEE f16 uses 0x3C00 for 1.0. Confirm this representation against actual ped bytes before assuming every console revision uses it.
-
-A correct implementation must distinguish bone-slot index, frame bone ID, and palette index. A zero-weight influence may use a slot value whose meaning is irrelevant to deformation; validate nonzero influences before treating an apparent out-of-range index as fatal.
-
-Exporting: Keep each influence's original reserved byte if its meaning is unknown. Encode the chosen weight representation, check that up to four weights have finite values, and verify the total is close to one before quantisation. Do not silently change the bone palette or reorder bones to make a Blender armature look correct.
-PSP geometry
-The PSP version stores geometry as arrays of tri-strips, UV coordinates, prelight, normals, and platform-specific vertex payloads. It is not identical to the PS2 VIF-like block stream.
-
-The PSP reader must use the PSP-specific vertex/strip declaration, not the PS2 command words (0x79, 0x76, etc.) as a universal parser. No single PSP vertex-row layout for every model class is established by the supplied notes. Where a flag/stride is unknown, preserve the original bytes and report the unsupported variant rather than inventing vertex attributes.
-
-The documented PSP geometry rules are:
-Geometry is still organized by tri-strip.
-Material rows provide texture and tri-strip information.
-Coordinates are still quantized and require scale/decode values.
-WRLD/LVZ versions use compact 10-byte or 24-byte rows.
-WRLD geometry
-WRLD geometry is a compact stream. In the documented variants, vertex-count or strip-size information is stored in the material row; the unit and flag interpretation depend on the game/platform. The first tri-strip begins immediately after the material list.
-tri_strip_size = vertex_count * vertex_row_size
-For WRLD, one common vertex row is 10 bytes:
-0x00  2b: UV
-0x02  2b: vertex color / prelight
-0x04  2b: X coordinate
-0x06  2b: Y coordinate
-0x08  2b: Z coordinate
-Coordinates are decoded with the WRLD scale values. UV and prelight are decoded similarly to the PS2 MDL/WRLD rules.
-
-Each next tri-strip begins after the end of the previous one. Unlike the PS2 MDL stream, WRLD geometry is often more tightly packed and depends heavily on material-row sizes and counts.
-Triangle strips, winding and degenerates
-A triangle strip of N vertices usually yields at most N - 2 candidate triangles. Vertices are not indexed in the same manner as a PC MH2 triangle list. Each successive triangle reuses the previous two vertices and alternates its effective winding.
-
-For strip indices 0, 1, 2, 3, 4, one common orientation convention is:
-triangle 0: (0, 1, 2)
-triangle 1: (2, 1, 3)   <-- opposite order of the two reused indices
-triangle 2: (2, 3, 4)
-This gives a consistent winding after alternating the order. Another renderer or import tool may use the inverse convention; compare face normals and culling with a known model, and reverse the entire strip orientation only when warranted, not by arbitrarily inverting random triangles.
-Degenerate triangles
-Strips may use repeated vertices to restart or connect segments without drawing visible faces. A triangle whose indices repeat, or whose three transformed points have zero area, is degenerate. It must not create a visible face. Still preserve the source strip's vertex sequence if you intend byte-accurate round trips, because removing repeated vertices can change parity and change which triangles face the camera.
-def triangle_strip_faces(vertex_count):
-    faces = []
-    for index in range(2, vertex_count):
-        if index % 2 == 0:
-            faces.append((index - 2, index - 1, index))
-        else:
-            faces.append((index - 1, index - 2, index))
-    return faces
-This helper only constructs candidate index triples; it cannot detect zero-area triangles without positions. Some strips may also encode explicit skip/restart rules. Do not infer them solely from a culling flag in a WRLD material row.
-Preserving per-corner attributes
-Two triangles can share the same spatial position but differ in UV coordinates, prelight, normal, or skinning. When importing into a mesh editor, keep per-loop UV/normal/color information where available, rather than deduplicating vertices solely by (x, y, z). When exporting, split source vertices where attribute seams require it, then reconstruct the strip with the chosen game's vertex representation.
-Skinning and animation-related data
-Skinned MDL files store the bind relationship between vertices and bones. The important pieces are:
-Frame hierarchy
-Bone IDs on frames
-Bone parameter pointers
-Inverse bone matrix table from the texture-list structure
-Skinning block in the geometry stream
-Animation track IDs and/or compact channel order from ANIM data
-The MDL itself does not generally contain the complete animation clips used by the described Stories workflow. Those clips are stored in associated animation resources such as .anim (and other game-specific animation banks). However, MDL stores the skeleton, bind-pose data, and skinning data needed for those animations to affect the mesh.
-
-For LCS peds, animation channels can be resolved through bone IDs and, in some compact animation banks, through fixed channel order. A compact 22-track body animation can drive body, arms, and legs by order even when hash or explicit IDs are incomplete.
-
-In tested LCS ped files, non-root body animation tracks require quaternion handedness to be interpreted in the MDL local basis. The skeleton frame basis therefore affects how ANIM rotations deform the mesh.
-
-In structural terms:
-MDL frame hierarchy = skeleton definition
-MDL inverse matrices = bind correction / inverse bind pose
-MDL skin block = vertex-to-bone influence table
-ANIM tracks = animated local transforms applied to matching bones
-For a skinned vertex, the conceptual deformation path is:
-bind-space vertex
-  -> influenced by up to four bones
-  -> each bone uses frame transform and inverse bind matrix
-  -> weighted result gives displayed vertex position
-The exact runtime math is engine-specific, but all of these data pieces are part of the format relationship.
-Coordinate and matrix notes
-MDL stores quantized geometry and matrix-based frame transforms. The main coordinate rules are:
-Vertex positions are signed shorts decoded using scale and translate values.
-WRLD/LVZ bounding boxes are decoded with the same scale logic as positions.
-Normals are signed bytes divided by 127.
-UVs use byte-sized packed values and material UV multipliers.
-For frame transforms, a model contains both local and global matrices. These should not be blindly treated as two interchangeable bind poses. Static objects and vehicle models often make direct use of both. LCS skinned models commonly have identity or otherwise unhelpful second matrices, so the real bind relationship must also use the inverse bone matrix table and skinning data.
-
-Because the file is platform-specific, coordinate conversion must be done consistently across:
-vertices
-normals
-frame matrices
-inverse bone matrices
-animation rotations
-A mismatch between any of these spaces produces the usual visible failures: limbs attached to the wrong place, twisted skeletons, mirrored animation, broken legs, or mesh parts not following bones.
-Converting a model for Blender or another editor
-Keep source space and editor space separate. Record the conversion matrix C, the source local and global frame matrices, and the original inverse bind palette. Apply transformations coherently:
-position_editor = C * position_source
-normal_editor   = normal_matrix(C) * normal_source
-frame_editor    = C * frame_source * inverse(C)     (basis-conjugation convention)
-The frame expression is appropriate only when a transform matrix and its basis are being changed under a consistent column-vector convention; exporters using row vectors must use the corresponding order. The same basis change must be applied to inverse bind matrices and animation transforms. A handedness flip may also require a global triangle winding adjustment.
-
-Do not:
-- Reinterpret the frame's second matrix as an inverse bind pose solely because it is present.
-- Multiply a skinned mesh by its rest-pose transform twice.
-- Rename/move bones and then assume their original numeric palette indices are unchanged.
-- Reorder or delete toe, jaw, face or helper bones without rebuilding every dependent table.
-- Regenerate normals in editor space and forget to return them to source space before packing.
-Mesh, skeleton and animation are separate concerns
-A valid MDL can display correctly while its ANIM data deforms incorrectly. Conversely, the bone names and frame hierarchy may look correct even when vertex influences point to the wrong slots. Test static geometry, rest pose, inverse bind reconstruction, and animation playback as separate steps. This prevents fixing a skinning bug by corrupting the geometry or frame tables.
-Manhunt 2 MDL version
-The Manhunt 2 MDL version has a similar high-level object structure, but its geometry storage differs by platform. The PS2 and PSP versions use the .DFF extension even though the internal format is related to Leeds MDL rather than ordinary RenderWare DFF.
-
-Manhunt 2 platform variants retain the higher-level model structure while changing geometry storage.
-File structure
-PC MH2 is not a Stories ldm dump. The published [Manhunt 2 PC MDL format specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) describes an outer 32-byte header, followed by a pointer to the first entry index at file offset 0x20. An example file starts with bytes 4D 44 4C 00 (MDL\0). The full meaning of the remainder of the outer header is not established.
-Outer file header and entry list (documented PC variant)
-File + 0x00  32b: outer header, beginning with "MDL\0" in example
-File + 0x20   4b: file offset of first entry-index record
-
-Entry-index record (12 bytes):
-  +0x00  u32: next entry-index offset
-  +0x04  u32: reserved/undocumented
-  +0x08  u32: current model-entry offset
-In the published sample traversal, the entry-index list terminates when the next pointer equals 0x20 (the index head/sentinel). Do not assume a zero pointer is the only possible end condition. Save a visited-offset set to reject a malformed cyclic list.
-Per-entry clump/model record
-The same reference documents a 36-byte model entry:
-Offset	Size	Purpose
-0x00	4	Root-bone pointer
-0x04	16	Reserved/undocumented
-0x14	4	Object-list index/head pointer
-0x18	4	First object-info pointer
-0x1C	4	Last object-info pointer
-0x20	4	Reserved/undocumented
-
-
-The name can be stored at root_bone_offset + 0x18 in the documented PC layout. The root bone begins a hierarchy of named bones and mesh attachments; it is not equivalent to a Stories 0xAC/`0xB0` frame.
-Older 8-byte list-head notes
-Some Leeds reverse-engineering notes describe an 8-byte pair of first/last model-search links and a 12-byte linked-list row with next, previous and current-model pointers. That description may refer to an internal list head or an alternate layout, rather than the outer file header. Because the supplied notes do not establish their equivalence, do not apply the 8-byte layout at file offset zero without first comparing the file signature, pointer at +0x20, and actual list node bytes.
-
-A tool should record the layout it detected rather than silently merging two incompatible descriptions.
-PC version geometry
-Header
-Header size: 180 bytes.
-0x00  4b: offset to the list of used textures
-0x04  4b: number of textures used in the model
-0x08  4b: offset to bones for the current model, zero if no bones are attached
-0x0C  4b: unknown
-0x10  4b: unknown, normally 1
-0x14  12b: padding
-0x20  4b: signature, 0x45D454
-0x24  4b: model size
-0x28  4b: unknown, usually 0
-0x2C  4b: number of materials in the model
-0x30  4b: number of polygon indices
-            triangle_count = index_count / 3 (if divisible by three)
-0x34  16b: bounding sphere, X Y Z radius
-0x44  12b: three floats, normally 1.0, 1.0, 1.0
-0x50  4b: number of vertices in the model
-0x54  12b: padding
-0x60  4b: stride for one vertex
-0x64  44b: unknown data
-0x90  4b: vertex parameters
-0x94  32b: unknown data
-Material list
-The material list follows the header. Each material row is 44 bytes.
-0x00  24b: bounding box, 6 floats
-0x18  2b: number of polygon indices for the current material
-            triangle_count_for_material = index_count / 3 (if divisible by three)
-0x1A  2b: texture ID
-0x1C  2b: starting polygon-index offset / index count to skip (verify units)
-0x1E  14b: unknown
-Polygon indices
-The polygon-index table follows the material list. Each index is 2 bytes (u16). The total index count is stored at object-header +0x30.
-
-For a conventional triangle list, groups of three indices form faces. Validate every index against the actual vertex count and each material's index range against the global index count. Preserve the original material ranges; a writer that assigns all polygons to the first material is not reconstructing the source file.
-
-Index count versus triangle count: Do not confuse the field's index_count with a triangle count. For a triangle list, triangle_count = index_count // 3, provided the count is divisible by three.
-Vertex structure and attached parameters
-Unlike DFF, where vertex parameters are usually stored in separate tables, PC Manhunt 2 MDL stores vertex parameters directly after the vertex coordinates in each vertex row.
-
-The vertex-row size is controlled by the vertex-parameter flags and stride in the header.
-
-Vertex parameter order:
-12b: position, 3 floats X Y Z
-20b: skinning, 4 float weights and 4 byte bone IDs
-8b: normal, three signed 16-bit values (X,Y,Z) and 2 bytes padding
-4b: vertex color, BGRA
-8b: UV1, 2 floats
-8b: UV2, 2 floats, used by some models for an additional overlay (e.g. body/blood effects)
-PC vertex-format IDs and stride validation
-The published [Manhunt 2 PC MDL specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) lists these vertex-format IDs:
-Format ID	Meaning	Reported size in published table	Size implied by published field offsets
-0x52	Position, packed normal, BGRA	20	24
-0x152	Above + UV1	28	32
-0x252	Above + UV1 + UV2	36	40
-0x115E	Position, four weights and four IDs, normal, BGRA, UV1	44	52
-0x125E	Above + UV2	52	60
-
-
-These figures conflict within that published reference. For example, its 0x115E table places UV1 at +0x2C, eight bytes long, so the record would end at 0x34 (52 bytes), not 44 bytes. The discrepancy is not resolved here by assuming the larger or smaller column is universally correct.
-
-The authoritative stride for a specific object is the u32 at its geometry header +0x60, verified against the actual byte span and the game's accepted file. Use the format ID at +0x90 to interpret attributes, but verify that all declared fields fit within the observed stride before reading them. If the ID and stride disagree, report the values and preserve the original buffer rather than forcing a guessed format.
-
-The published decoding hints are:
-format_id = read_u32(object_header + 0x90)
-format_group = format_id >> 8
-uv_layer_hint = format_group & 0x0F
-has_skinning_hint = (format_group & 0x10) != 0
-These are hints for documented IDs, not a complete decoder for unknown format values.
-PC packed normals
-The described packed-normal record is eight bytes:
-+0x00  s16: X
-+0x02  s16: Y
-+0x04  s16: Z
-+0x06  2b: padding / unknown
-The documented conversion is:
-normal = (signed_x, signed_y, signed_z) / 32768.0
-Renormalise the resulting vector for rendering if required; preserve the packed original bytes for round trips. This is different from PS2 Stories' s8 normals, so do not share an unconditional normal decoder between the two systems.
-PC materials, textures and second UVs
-The 44-byte per-material row describes a range of triangle indices, a material/texture identifier and a bounding box. It is not the same as Stories' 32-byte strip descriptor. A second UV set must remain a separate set of per-corner UVs in editing tools; merging UV1 and UV2 can lose overlay mapping.
-Model-to-model round-trip checks
-PC MH2 exporters should compare original and rebuilt records at several levels:
-1. File entry list: same model names and number of entries unless deliberately changed.
-2. Object list: same attachment nodes and mesh-object count.
-3. Bones: same hierarchy and mappings for unchanged armatures.
-4. Geometry: vertex/index count and stride consistent with the written format ID.
-5. Materials: every material range inside the index array; no dropped UV2 data.
-6. Texture names and IDs: all references resolve to the intended resources.
-7. Validation: reimport the rebuilt model in a separate reader or game runtime, not only the code that wrote it.
-A smaller output file is not automatically an error—it can reflect padding or different encodings—but a large size difference accompanied by missing fields, changed vertex stride, fewer bones, dropped UV2, or altered object lists is a useful sign of incomplete reconstruction.
-Recommended importer workflow
-A working MDL importer should preserve the relationship among the file container, engine objects and geometry payload rather than treating a file as a bag of vertex coordinates.
-Step 1 — Identify and check the container
-Read a small header without dereferencing pointers. Record the input's game, platform, class and exact size. Check all count/offset fields against the file boundary using checked integer arithmetic. Reject truncated inputs with a useful diagnostic; do not scan every zero-filled region hoping to locate something plausible.
-Step 2 — Build an object graph
-Resolve the model-class header and obtain its root clump/atomic(s). Traverse the frame hierarchy using an explicit stack and a visited-pointer set. Traverse both frame-owned and clump-owned atomic lists, checking backlink consistency and list sentinels. For vehicles, separately traverse extras. For ped/cutscene objects, keep a stable map between frame addresses, bone IDs and skin palette slots.
-Step 3 — Decode materials and textures
-Identify whether a pointer reaches an engine material object, standard MDL strip descriptor, WRLD material row, or MH2 PC material range. Resolve associated texture references using the correct kind of identifier (name, list index, hash or platform-specific texture ID). Report missing textures without discarding geometry or silently assigning an unrelated texture.
-Step 4 — Decode geometry by platform
-For PS2 Stories, read the proper strip packet and each declared vertex-attribute block. For PSP, select the PSP-specific layout. For WRLD, use its compact material rows and stream lengths. For MH2 PC, read the object header, index array and interleaved vertex data using the verified stride. Retain both the original byte representation and decoded model-space values where practical.
-Step 5 — Reconstruct transforms and skinning
-Construct the frame hierarchy in source space, then apply a single consistent coordinate-space conversion to positions, normals, frame transforms, inverse bind matrices, and animation. Validate bind-pose reconstruction before applying animation. A guessed bone mapping should never overwrite the original model's bone IDs.
-Step 6 — Validate the imported object
-Check counts and bounds, then inspect UV seams, two-sided materials, frame ownership, detachable vehicle parts, bone movement and the correct texture resources. Produce explicit diagnostics for unsupported records. Retain unknown bytes if an export path is offered.
-Reader limits
-A “preview” importer that only shows a mesh is not necessarily a correct rebuilding importer. Export parity requires the full pointer graph, material assignments, texture identifiers, skin palette, bounds, class-specific data, and relevant geometry commands—not merely enough information to draw triangles.
-Rebuilding and exporting MDL
-Structures that must be regenerated
-Changed property	What else must be updated
-Vertex count / topology	Strip counts, attribute counts, indices, offsets, bounds, model size, geometry-size declarations
-UVs or vertex colors	Encoded attributes, strip layout and packet alignment; sometimes vertex splitting at seams
-Materials or textures	Strip-to-material assignments, texture list and name/ID records, material counts, pointers
-Frame transforms / hierarchy	Parent/child/sibling links, local/global transforms, frame names/IDs when modified
-Bone order or skinning	Bone slots, inverse bind matrices, palette/parameter structures, skin blocks, animation mappings
-Added/removed atomics	Both atomic lists, frame ownership, clump ownership, extras and render-method references
-Moved or resized records	All affected pointer sites, relocation entries, offsets, padding, lengths and alignment
-
-
-Preserve byte-identical fields when possible
-For undocumented fields, raw-byte retention is a feature. If the user edits only a mesh's UVs, the exporter should not overwrite unknown node flags, material values, method IDs, original names, or bone parameters with zeroes. This is particularly important for cutscene objects, animated peds and vehicle detachable parts.
-
-A practical rebuild may proceed in two phases:
-Phase A: prepare object graph and encoded payloads
-    choose platform-specific layouts
-    preserve existing unknown records
-    determine all array lengths, alignments and packet sizes
-    allocate records and assign new file offsets
-
-Phase B: write and fix up references
-    write record bytes and payloads
-    write internal pointers and list links
-    emit relocation entries for pointer-bearing fields
-    write final header sizes/counts
-    reparse and validate the finished binary
-Keep a table such as (original_offset, new_offset, record_type) while rebuilding. That allows original cross-references and unknown pointer sites to be remapped consistently. Do not treat every 32-bit word that resembles an offset as a pointer; use the original relocation declarations and identified structure fields.
-Vertex encoding and quantisation
-For the documented Stories coordinate representation:
-source = (decoded_position - translation) / scale * 32768.0
-packed_s16 = round(source), with an explicitly checked signed-16-bit range
-A real exporter must handle zero or tiny scale components, recompute bounds, use a consistent rounding rule, and verify that decoded positions remain within an acceptable error tolerance. Clamping every out-of-range coordinate without a warning silently distorts the mesh; adjust the scale/translation encoding when the format permits it.
-
-For normals, check the target packed range and restore the correct source handedness. For UVs, respect the exact variant's multiplier and quantisation convention. For 5551 prelight, do not confuse a one-bit alpha channel with eight-bit alpha. For skin weights, preserve the supported 16-bit representation and ensure the engine-visible weights remain valid.
-Why identical file size is not enough
-An export matching the original byte count can still have broken pointers, strips, or bone indices. Conversely, an export with different padding can be valid if the loader accepts it and every record is correctly updated. Use semantic validation and binary comparison for unmodified model parts; treat size as one diagnostic, not the sole success criterion.
-Validation and troubleshooting
-Symptom	Likely first check	Why it matters
-Model completely missing	Signature, class header, relocation sites, top-level clump/atomic pointer	Geometry may never be reached
-Single mesh part missing	Both atomic-list cycles and source geometry pointer	List nodes may be linked to wrong parent
-Geometry explodes or appears enormous	Signedness, s16 scale/translation, vertex count, byte order	Quantised positions decoded incorrectly
-UVs shifted/tiling unexpectedly	MDL versus WRLD UV divisor and material multiplier	Different containers can use different UV rules
-Every other strip face disappears	Strip parity, winding, backface-culling flag	Face orientation mismatches the renderer
-Wrong colors or solid black	5551 channel order/alpha, BGRA versus RGBA	Console variants differ
-All textures missing	Texture-list index versus WRLD ID/hash; correct CHK/XTX/TEX	Image data is usually external
-Vehicle extras invisible	Extras array not traversed or wrong recolor material references	Extras are outside normal clump cycle
-Wheel or door is in the wrong place	Wrong vehicle node IDs or frame basis	LCS and VCS use different ID tables
-Ped in T-pose	Bind matrices, bone parameters, animation track association	Hierarchy alone is insufficient
-Two stray bones / incorrect bone weights	Frame ID versus palette slot versus source index	IDs are not interchangeable indices
-Ped twists or appears upside down	Double-applied transforms, wrong basis/handedness	Mesh, skeleton, animation must share coordinates
-MH2 PC object corruption	Wrong +0x60 stride, index count or +0x90 format	Published size examples conflict
-MH2 PC file unexpectedly small	Missing entry/object/material/UV2/skin data	Rebuilder may have dropped records
-File opens in editor, fails in game	Relocation, method table, alignment, unknown fields overwritten	Previewing does not validate runtime parity
-
-
-Suggested validation report
-An importer/exporter can emit one record per object containing: source game/platform, container size, class, pointer count and invalid pointer sites, clump/frame/atomic totals, material/texture counts, strip/vertex/index totals, skin influences, known/unknown geometry commands, and round-trip differences. Keep offsets and raw words in diagnostic output. A plain “failed to read MDL” error is rarely useful for reverse engineering.
-Acceptance tests for a rebuilt file
-- Import the untouched original and record all identified structures.
-- Export without edits, then reimport the result. The structure graph, mesh and IDs should remain equivalent.
-- Edit one UV island, one vertex color, and one mesh part independently; verify the same counts and that unrelated records stay intact.
-- Repeat with an LCS simple object, a VCS vehicle (including an extra/dummy), a standard ped with skinning, and a cutscene ped.
-- Repeat separately for PS2, PSP, MH2 PC and other supported variants; passing a PS2 test is not evidence of PSP compatibility.
-- When possible, test the rebuilt asset in the target game or runtime, including animation, rendering, collisions and material behavior.
-Header-inspection example (Python)
-The following read-only program inspects an extracted Stories ldm header, validates table placement under a stated local-file-offset assumption, and prints the raw values. It does not claim to recognise every game variant or resolve the relocated scene graph. It does not modify or write the input.
-import argparse
-import struct
-from pathlib import Path
-
-
-def read_u16(data, offset):
-    if offset < 0 or offset + 2 > len(data):
-        raise ValueError(f"u16 exceeds file boundary at 0x{offset:X}")
-    return struct.unpack_from("<H", data, offset)[0]
-
-
-def read_u32(data, offset):
-    if offset < 0 or offset + 4 > len(data):
-        raise ValueError(f"u32 exceeds file boundary at 0x{offset:X}")
-    return struct.unpack_from("<I", data, offset)[0]
-
-
-def inspect_stories_header(data):
-    if len(data) < 0x20:
-        raise ValueError("File is shorter than a Stories MDL header (0x20 bytes)")
-
-    signature = data[0x00:0x04]
-    reserved = read_u32(data, 0x04)
-    dump_size = read_u32(data, 0x08)
-    data_size = read_u32(data, 0x0C)
-    relocation_value = read_u32(data, 0x10)
-    relocation_count = read_u32(data, 0x14)
-    methods_value = read_u32(data, 0x18)
-    virtual_method_count = read_u16(data, 0x1C)
-    render_method_count = read_u16(data, 0x1E)
-
-    print(f"File bytes:           {len(data)}")
-    print(f"Raw signature:        {signature!r} / {signature.hex(' ')}")
-    print(f"Reserved:             0x{reserved:08X}")
-    print(f"Declared dump size:   {dump_size} (0x{dump_size:X})")
-    print(f"Declared data size:   {data_size} (0x{data_size:X})")
-    print(f"Relocation value:     0x{relocation_value:08X}")
-    print(f"Relocation count:     {relocation_count}")
-    print(f"Methods value:        0x{methods_value:08X}")
-    print(f"Virtual methods:      {virtual_method_count}")
-    print(f"Rendering methods:    {render_method_count}")
-
-    if dump_size != len(data):
-        print("Note: declared dump size differs from extracted file length")
-
-    if relocation_value < len(data) and relocation_count <= len(data) // 4:
-        table_end = relocation_value + relocation_count * 4
-        if table_end <= len(data):
-            print(f"Relocation table candidate: 0x{relocation_value:X}..0x{table_end:X}")
-        else:
-            print("Relocation table candidate exceeds the file")
-    else:
-        print("Relocation value is not a plain file offset under this assumption")
-
-    if methods_value >= len(data):
-        print("Methods value is not a plain file offset under this assumption")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Inspect a Stories MDL header")
-    parser.add_argument("mdl_file", type=Path, help="Path to the extracted MDL file")
-    arguments = parser.parse_args()
-
-    data = arguments.mdl_file.read_bytes()
-    inspect_stories_header(data)
-
-
-if __name__ == "__main__":
-    main()
-Run it with python mdl_header_inspector.py your_model.mdl after saving the fenced code as mdl_header_inspector.py. The signature is deliberately printed as raw bytes rather than forced into an assumed casing, and the relocation-table range is explicitly labelled a candidate because not all pointer-base conventions are established here.
-Related Leeds formats
-The surrounding file set changes by game and platform. Common Leeds-family extensions include:
-Extension	Use
-.mdl	Stories/Chinatown Wars model data and Leeds-derived model records
-.dff	Manhunt 2 PS2/PSP model files; Leeds-derived, not ordinary RenderWare DFF
-.wrld	Stories streamed world/model geometry
-.lvz	Stories streamed world/level archive data
-.wbl	Chinatown Wars world/block data
-.bsp	Leeds-family world/scene data on supported titles/platforms
-.chk, .xtx, .tex	Leeds texture containers, game/platform dependent
-.anim	Leeds animation clips
-.col2	Collision data
-.dtz	Stories runtime-data archive containing model/resource metadata and embedded objects
-.img, .dir	Archive/index pair used by GTA titles
-.scm	GTA mission/script bytecode
-.gxt	Text/localization database
-
-
-.anim
-.at3
-.cam
-.chk / .xtx
-.col2
-.cut
-.dtz
-.ifp
-.img / .dir
-.irx
-.gxt
-.lvz
-.mdl
-.pss
-.raw / .sdt
-.scm
-.vb
-.wrld
-Related tools and research programs include:
-Apache
-Console Texture Explorer
-GTA Stories IMG Tool
-GTA Stories Texture Viewer
-GTA Stories Texture Explorer
-GTA Stories RAW Editor
-GXT Editor
-JPCSP
-MDL importer
-MF Audio
-PCSX2
-PPSSPP
-Stories WRLD Tool
-GTA Stories Map Converter v1.0
-UMD Gen
-YAIE
-Undocumented fields
-The following areas need additional byte-level samples and independently verified tests. A field marked unknown is not automatically padding, zero, or safe to discard.
-Area	What remains to establish	Useful evidence
-Stories relocation	Exact pointer-site entry width/base and loading adjustments for each build	Raw header, relocation table, loader disassembly or a round-trip sample
-Stories method table	Full method entry structure and rendering-method ID meanings	Atomics with known render behavior, method-table values
-PSP geometry	Complete per-class vertex declarations and byte layout	PSP simple/ped/vehicle/cutscene file pairs and decoded screenshots
-Geometry flags	Complete bit meanings and how they select attributes	Same model across builds and controlled single-bit changes
-PS2 command packets	Full command semantics, alignment and unusual block ordering	Raw aligned packet dumps plus an independent decoder
-PS2 skinning	Reserved influence byte meaning, palette relationship, use of 16-bit weight encoding across all models	Unmodified ped bytes, known weights and frame palette
-Bone parameters	Full per-bone record layout and inverse-bind linkage	Matched skeleton/ANIM samples
-Frame semantics	Meaning of all second matrices in every model class	Static, ped and cutscene reference models
-Vehicle / cutscene flags	All detachable-part, hierarchy and render flags	Same part in multiple states and retail behavior
-CTW	CTW PSP/DS MDL/WBL variants and model/texture mappings	Extracted matching archive and rendered reference
-MH2 PC vertex strides	Published format-ID stride contradictions	Actual geometry buffers with +0x60 and +0x90 values
-MH2 PS2/PSP/Wii	Complete console model record structures and packing	Paired original models per platform
-WRLD / LVZ	All material-size variations and exact culling/strip-size semantics	World sectors with verifiable strip boundaries
-DTZ	Embedded object boundaries and pointer/resource mapping	Container entry plus extracted object data
-
-
-How to contribute a verified field
-For a new structure or a correction, provide game, platform, model class, byte offset, field width, endian, a raw hex sample, the decoded value, and a repeatable validation test. For an inferred field, explain the alternative interpretations and why the proposed one fits the sample. A patch that works on one ped or one vehicle is useful evidence, but should not be promoted to a universal format rule until tested more broadly.
-Sources, research history and further reading
-This article consolidates the previous [BLeeds MDL wiki](https://github.com/spicybung/BLeeds/wiki/MDL) notes and extends them with cross-checks and explicit cautions about incomplete or internally inconsistent layouts. Specific technical references:
-- BLeeds MDL wiki — original Leeds MDL documentation; this revision preserves its primary offsets and scope while reorganising and correcting selected sections.
-- [AK-73 / Alex's PS2 Stories MDL importer (source)](https://github.com/spicybung/MDL_importer) — early LCS/VCS PS2 importer; includes section markers, frame traversal, strip parsing, bone-ID arrays and the historical packed-weight decoder.
-- [AK-73's original importer release](https://libertycity.net/files/gta-liberty-city-stories/48613-mdl-importer-for-3ds-max.html) — historical description of supported PS2 importing and its limitations.
-- [Grand Theft Wiki — Leeds Engine](https://www.grandtheftwiki.com/Leeds_Engine) — RenderWare-to-Rsl object relationships and the Stories relocated-file design.
-- [Manhunt 2 MDL Format — technical specification](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html) — MH2 PC entry index, bone records, material/geometry headers and known vertex-format IDs. Note: its nominal vertex-size table and some field-offset tables disagree; this page does not hide that discrepancy.
-- [Manhunt Wiki — MDL](https://manhuntgame.fandom.com/wiki/MDL) — PC MH2 model-file locations, examples and tool references.
-- [MDL Viewer 0.2.3 (PSP Stories)](https://libertycity.net/files/gta-vice-city-stories/227199-mdl-viewer-0.2.3-public.html) — additional evidence of practical PSP VCS simple-object viewing and stated limitations for other model classes.
-Research credit: J-Fox (early PSP work), AK-73/Alex (PS2 importer and format research), and the GTA Stories, Manhunt and broader modding communities who have preserved format information and tools. Attribution to research does not imply endorsement of unverified byte interpretations.
+```
+
+Save it as `mdl_header.py` and run:
+
+```text
+python mdl_header.py example.mdl
+```
+
+---
+
+## 14. Related formats and research
+
+### Files used alongside MDL
+
+| Extension | Purpose |
+|---|---|
+| `.mdl` | LCS/VCS models and some other Leeds model records |
+| `.dff` | Manhunt 2 PS2/PSP model files; not ordinary RenderWare DFF in this case |
+| `.wrld` | Streamed world geometry |
+| `.lvz` | World/level resource archive |
+| `.img`, `.dir` | Archive files and indexes |
+| `.dtz` | Resource definitions, embedded objects and related model information |
+| `.chk`, `.xtx`, `.tex` | Texture resource formats; varies by game/platform |
+| `.anim`, `.ifp` | Animation data |
+| `.col2` | Collision data |
+| `.wbl` | Chinatown Wars world/block records |
+| `.bsp` | World/scene data in supported games |
+
+### MDL research still to be documented
+
+The following parts need more original game files, byte comparisons, or loader information before complete field layouts can be given.
+
+| Area | Missing information |
+|---|---|
+| PSP MDL geometry | Complete per-model vertex and strip records |
+| Stories pointer relocation | Full entry format and pointer-base rules for each build |
+| Stories method tables | Every rendering method and its stored entry structure |
+| Geometry attribute flags | Meaning of all individual bits on every supported platform |
+| PS2 commands | All command words, unusual packet orders and alignment cases |
+| PS2 skinning | Full bone palette rules and remaining packed-influence byte |
+| Bone parameters | Complete fields and their connection to inverse bind matrices |
+| Cutscene models | Additional per-model bone and rendering settings |
+| Chinatown Wars | Full PSP and DS model/WBL layouts |
+| Manhunt 2 PS2/PSP/Wii | Complete platform-specific model and geometry layouts |
+| WRLD/LVZ | Every row variant, count unit and culling behavior |
+| DTZ | All embedded model records and resource links |
+
+When documenting a new field, include the **game, platform, model type, structure offset, field size, example bytes, decoded value and the file used for verification**. Keep unrecognized bytes unchanged when rebuilding models.
+
+### Research credits
+
+- **J-Fox** — early PSP MDL research, including a model viewer that could read geometry, UVs and texture information.
+- **AK-73 (Alex)** — PS2 LCS/VCS MDL research and the 3ds Max importer, including frame, strip and skinning decoding.
+- GTA Stories, Manhunt and Leeds engine modders who have shared documentation, extracted assets and tools.
+
+### Technical references
+
+- [AK-73 PS2 Stories MDL importer source](https://github.com/spicybung/MDL_importer)
+- [AK-73's 3ds Max importer release](https://libertycity.net/files/gta-liberty-city-stories/48613-mdl-importer-for-3ds-max.html)
+- [Grand Theft Wiki — Leeds Engine](https://www.grandtheftwiki.com/Leeds_Engine)
+- [Manhunt 2 PC MDL format](https://sor3nt.github.io/MH2_MDL_Format_Documentation.html)
+- [Manhunt Wiki — MDL](https://manhuntgame.fandom.com/wiki/MDL)
+- [MDL Viewer (PSP Stories)](https://libertycity.net/files/gta-vice-city-stories/227199-mdl-viewer-0.2.3-public.html)
